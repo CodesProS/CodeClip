@@ -1,30 +1,49 @@
-import { useEffect, useState } from "react";
-import { loadProjects, STORAGE_KEY } from "../lib/storage";
+import { useEffect, useRef, useState } from "react";
+import {
+  clearUnclaimedProjects,
+  loadProjects,
+  projectsKey,
+} from "../lib/storage";
 
-export default function useProjects() {
+// Loads and saves the projects of one account. App remounts this hook (via a
+// `key`) whenever a different account logs in.
+export default function useProjects(userId) {
+  const key = projectsKey(userId);
   const [initial] = useState(() => {
     try {
-      return loadProjects();
+      return loadProjects(localStorage, key);
     } catch {
-      return loadProjects({
-        getItem() {
-          throw new Error("Storage blocked");
+      return loadProjects(
+        {
+          getItem() {
+            throw new Error("Storage blocked");
+          },
         },
-      });
+        key,
+      );
     }
   });
   const [projects, setProjects] = useState(initial.projects);
   const [savedProjects, setSavedProjects] = useState(null);
   const [saveError, setSaveError] = useState(initial.error);
+  const latest = useRef(projects);
+  latest.current = projects;
+  const adopting = useRef(initial.adoptedUnclaimed);
+
+  function write(list) {
+    localStorage.setItem(key, JSON.stringify({ version: 2, projects: list }));
+    if (adopting.current) {
+      // Older shared projects now belong to this account only.
+      clearUnclaimedProjects();
+      adopting.current = false;
+    }
+  }
 
   useEffect(() => {
     if (!initial.canSave) return;
     const timer = setTimeout(() => {
       try {
-        localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify({ version: 2, projects }),
-        );
+        write(projects);
         setSavedProjects(projects);
         setSaveError("");
       } catch {
@@ -36,15 +55,13 @@ export default function useProjects() {
     return () => clearTimeout(timer);
   }, [projects, initial.canSave]);
 
-  // Flush the latest version before a refresh, close, or background transition.
+  // Flush the latest version before a refresh, close, background transition,
+  // or log out (when this hook unmounts).
   useEffect(() => {
     const flush = () => {
       if (!initial.canSave) return;
       try {
-        localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify({ version: 2, projects }),
-        );
+        write(latest.current);
       } catch {
         /* The visible save warning already directs users to downloads. */
       }
@@ -57,8 +74,9 @@ export default function useProjects() {
     return () => {
       window.removeEventListener("pagehide", flush);
       document.removeEventListener("visibilitychange", onVisibility);
+      flush();
     };
-  }, [projects, initial.canSave]);
+  }, [initial.canSave]);
 
   function updateProject(id, change, touch = true) {
     setProjects((current) =>

@@ -7,6 +7,13 @@ import {
 
 export const STORAGE_KEY = "codeclip.student.v2";
 export const SETTINGS_KEY = "codeclip.settings.v2";
+const PROTOTYPE_KEY = "codeclip.prototype.v1";
+
+// Each account saves its projects under its own key, so accounts on the same
+// browser never see each other's work.
+export function projectsKey(userId) {
+  return `${STORAGE_KEY}:${userId}`;
+}
 
 function validProjects(projects) {
   const unique = (items) =>
@@ -52,7 +59,7 @@ function validProjects(projects) {
   );
 }
 
-// Import text from the original prototype once. Its storage key is left intact.
+// Import text from the original prototype once.
 function migratePrototype(old) {
   if (!Array.isArray(old.projects) || !old.data)
     throw new Error("Invalid prototype data");
@@ -89,15 +96,50 @@ function migratePrototype(old) {
   });
 }
 
-export function loadProjects(storage = window.localStorage) {
+// Projects saved before accounts existed (shared by everyone on this browser).
+// The first account to log in adopts them, and they are then removed so no
+// other account can see them.
+function loadUnclaimedProjects(storage) {
   try {
-    const raw = storage.getItem(STORAGE_KEY);
+    const shared = storage.getItem(STORAGE_KEY);
+    if (shared !== null) {
+      const projects = JSON.parse(shared).projects;
+      if (validProjects(projects)) return projects;
+    }
+    const old = storage.getItem(PROTOTYPE_KEY);
+    if (old !== null) {
+      const projects = migratePrototype(JSON.parse(old));
+      if (validProjects(projects)) return projects;
+    }
+  } catch {
+    // Unreadable old data is left alone; the account starts fresh.
+  }
+  return null;
+}
+
+export function clearUnclaimedProjects(storage = window.localStorage) {
+  storage.removeItem(STORAGE_KEY);
+  storage.removeItem(PROTOTYPE_KEY);
+}
+
+export function loadProjects(storage = window.localStorage, key = STORAGE_KEY) {
+  try {
+    const raw = storage.getItem(key);
     if (raw !== null) {
       const projects = JSON.parse(raw).projects;
       if (!validProjects(projects)) throw new Error("Invalid saved projects");
       return { projects, error: "", canSave: true };
     }
-    const old = storage.getItem("codeclip.prototype.v1");
+    if (key !== STORAGE_KEY) {
+      const unclaimed = loadUnclaimedProjects(storage);
+      return {
+        projects: unclaimed || starterProjects(),
+        error: "",
+        canSave: true,
+        adoptedUnclaimed: Boolean(unclaimed),
+      };
+    }
+    const old = storage.getItem(PROTOTYPE_KEY);
     const projects = old
       ? migratePrototype(JSON.parse(old))
       : starterProjects();
