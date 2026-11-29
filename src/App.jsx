@@ -3,10 +3,12 @@ import Dashboard from "./components/Dashboard";
 import Workspace from "./components/Workspace";
 import Dialog from "./components/Dialog";
 import ProjectDialog from "./components/ProjectDialog";
+import LoginScreen from "./components/LoginScreen";
 import useProjects from "./hooks/useProjects";
 import { createProject, makeId, validateName } from "./lib/project";
 import { loadSettings, SETTINGS_KEY } from "./lib/storage";
 import { downloadProject } from "./lib/download";
+import { loadSession, logout } from "./lib/auth";
 
 function currentProjectId() {
   try {
@@ -18,9 +20,38 @@ function currentProjectId() {
   }
 }
 
+// Shows the login screen until someone logs in, then that account's projects.
 export default function App() {
+  const [session, setSession] = useState(loadSession);
+
+  useEffect(() => {
+    if (!session) document.title = "CodeClip · Log in";
+  }, [session]);
+
+  if (!session) {
+    return (
+      <div className={`app app--${loadSettings().theme}`}>
+        <LoginScreen onLogin={setSession} />
+      </div>
+    );
+  }
+  // The key gives each account a fresh ProjectsApp, so no state carries over.
+  return (
+    <ProjectsApp
+      key={session.userId}
+      session={session}
+      onLogout={() => {
+        logout();
+        window.location.hash = "projects";
+        setSession(null);
+      }}
+    />
+  );
+}
+
+function ProjectsApp({ session, onLogout }) {
   const { projects, setProjects, updateProject, saveError, saveStatus } =
-    useProjects();
+    useProjects(session.userId);
   const [activeId, setActiveId] = useState(currentProjectId);
   const [dialog, setDialog] = useState(null);
   const [settings, setSettings] = useState(loadSettings);
@@ -174,6 +205,13 @@ export default function App() {
               ?
             </span>
             Demo Guide
+          </button>
+          <button
+            className="top-button"
+            onClick={onLogout}
+            title={`Logged in as ${session.name} (${session.email})`}
+          >
+            Log out
           </button>
         </nav>
       </header>
