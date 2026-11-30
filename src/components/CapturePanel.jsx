@@ -1,30 +1,80 @@
 import { useEffect, useRef, useState } from "react";
 import { EXTENSIONS, extractDemo, formatDate, SAMPLES } from "../lib/project";
+import { apiRequest, connectionLabel, fileToBase64 } from "../lib/api";
+import { filenameHintForCapture } from "../lib/sourceUrl";
 
-export default function CapturePanel({ project, onReview }) {
+function bytesFromBase64(value) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+export default function CapturePanel({
+  project,
+  onReview,
+  apiBase = "",
+  health = null,
+  externalCapture = null,
+  onExternalHandled,
+}) {
   const [tab, setTab] = useState("sample");
   const [sampleId, setSampleId] = useState(SAMPLES[0].id);
   const [imageFile, setImageFile] = useState(null);
   const [imageUrl, setImageUrl] = useState("");
   const [imageError, setImageError] = useState("");
+  const [imageMeta, setImageMeta] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState("");
   const [youtube, setYoutube] = useState("");
   const [timestamp, setTimestamp] = useState("00:00");
   const [reference, setReference] = useState("");
+  const [cloudOffer, setCloudOffer] = useState(false);
   const pending = useRef(null);
+  const generation = useRef(0);
+  const handledExternal = useRef(null);
   const sample = SAMPLES.find((item) => item.id === sampleId);
+  const cloudReady = Boolean(health?.cloudFallbackConfigured);
 
   useEffect(() => {
     if (!imageFile) {
       setImageUrl("");
-      return;
+      return undefined;
     }
     const url = URL.createObjectURL(imageFile);
     setImageUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [imageFile]);
   useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => {
+    if (!externalCapture?.image || handledExternal.current === externalCapture) return;
+    handledExternal.current = externalCapture;
+    try {
+      const file = new File(
+        [bytesFromBase64(externalCapture.image)],
+        externalCapture.filename || "capture.png",
+        { type: externalCapture.mimeType || "image/png" },
+      );
+      pending.current?.abort();
+      generation.current += 1;
+      setTab("image");
+      setError("");
+      setImageError("");
+      setCloudOffer(false);
+      setImageMeta({
+        sourceType: externalCapture.sourceType || "image",
+        reference: externalCapture.reference || "",
+      });
+      setImageFile(file);
+    } catch {
+      setImageError("The capture from the extension could not be read.");
+    } finally {
+      onExternalHandled?.();
+    }
+  }, [externalCapture]);
 
   function chooseImage(file) {
     if (!file) return;
@@ -36,7 +86,12 @@ export default function CapturePanel({ project, onReview }) {
       setImageError("Choose an image smaller than 8 MB.");
       return;
     }
+    pending.current?.abort();
+    generation.current += 1;
     setImageError("");
+    setError("");
+    setCloudOffer(false);
+    setImageMeta(null);
     setImageFile(file);
   }
 
@@ -73,14 +128,10 @@ export default function CapturePanel({ project, onReview }) {
       const host = url.hostname.toLowerCase();
       if (
         url.protocol !== "https:" ||
-        ![
-          "youtube.com",
-          "www.youtube.com",
-          "m.youtube.com",
-          "youtu.be",
-        ].includes(host)
-      )
+        !["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"].includes(host)
+      ) {
         throw new Error();
+      }
       const id =
         host === "youtu.be"
           ? url.pathname.slice(1)
@@ -100,11 +151,81 @@ export default function CapturePanel({ project, onReview }) {
     }
   }
 
+  function reviewImage(code = "", extracted = null) {
+    const preview = imageFile ? URL.createObjectURL(imageFile) : "";
+    onReview({
+      label: imageMeta?.sourceType === "youtube" ? "YouTube frame" : imageFile.name,
+      filename: extracted?.filename || `capture.${EXTENSIONS[project.language]}`,
+      language: extracted?.language || project.language,
+      code,
+      sourceType: imageMeta?.sourceType || "image",
+      imageUrl: preview,
+      reference: imageMeta?.reference || imageFile.name,
+      warnings: extracted?.warnings || [],
+      provider: extracted?.provider || "",
+      model: extracted?.model || "",
+      confidence: extracted?.confidence || "",
+      mergeTarget: extracted?.mergeTarget || "",
+    });
+  }
+
+  async function extract(consent = false) {
+    if (!imageFile) return;
+    const controller = new AbortController();
+    pending.current?.abort();
+    pending.current = controller;
+    const requestId = generation.current + 1;
+    generation.current = requestId;
+    const file = imageFile;
+    const projectId = project.id;
+    setExtracting(true);
+    setError("");
+    setCloudOffer(false);
+    try {
+      const image = await fileToBase64(file);
+      if (controller.signal.aborted) return;
+      const result = await apiRequest(apiBase, "/api/extract", {
+        method: "POST",
+        signal: controller.signal,
+        body: {
+          image,
+          mimeType: file.type,
+          filename: file.name,
+          languageHint: project.language,
+          filenameHint: filenameHintForCapture(imageMeta?.reference),
+          existingNames: project.files.map((item) => item.name),
+          provider: consent ? "cloud" : "local",
+          cloudConsent: consent,
+        },
+      });
+      if (generation.current !== requestId || project.id !== projectId) return;
+      reviewImage(result.code, result);
+    } catch (problem) {
+      if (problem.name === "AbortError") return;
+      if (generation.current !== requestId) return;
+      setError(problem.message);
+      setCloudOffer(
+        cloudReady &&
+          ["ollama_unavailable", "model_missing", "model_timeout", "invalid_model_response"].includes(
+            problem.code,
+          ),
+      );
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        setExtracting(false);
+      }
+    }
+  }
+
   function changeTab(next) {
     pending.current?.abort();
+    generation.current += 1;
     setTab(next);
     setError("");
+    setExtracting(false);
   }
+
   return (
     <section className="source-panel" aria-label="Source capture">
       <div className="section-bar">
@@ -112,7 +233,7 @@ export default function CapturePanel({ project, onReview }) {
           <strong>Source capture</strong>
           <span>Bring a tutorial into your workspace</span>
         </div>
-        <span className="status-chip">Local workspace</span>
+        <span className="status-chip">{connectionLabel(health)}</span>
       </div>
       <div className="source-tabs" role="group" aria-label="Capture source">
         {[
@@ -157,7 +278,7 @@ export default function CapturePanel({ project, onReview }) {
             </div>
             <p className="hint">
               Demo extraction uses preset code, so you can try the review
-              workflow without OCR.
+              workflow without a model.
             </p>
             <div className="action-row">
               <button
@@ -168,10 +289,7 @@ export default function CapturePanel({ project, onReview }) {
                 {busy ? "Loading sample…" : "Review sample code"}
               </button>
               {busy && (
-                <button
-                  className="button"
-                  onClick={() => pending.current?.abort()}
-                >
+                <button className="button" onClick={() => pending.current?.abort()}>
                   Cancel loading
                 </button>
               )}
@@ -221,27 +339,35 @@ export default function CapturePanel({ project, onReview }) {
               </div>
             )}
             <p className="hint">
-              OCR is planned for a later milestone. Open the review to type or
-              paste code beside your screenshot. The image preview stays in this
-              session only.
+              Extract code with the local Qwen model, or transcribe it yourself.
+              The image preview stays in this session only.
             </p>
-            <button
-              className="button button--primary"
-              disabled={!imageUrl}
-              onClick={() =>
-                onReview({
-                  label: imageFile.name,
-                  filename: `capture.${EXTENSIONS[project.language]}`,
-                  language: project.language,
-                  code: "",
-                  sourceType: "image",
-                  imageUrl,
-                  reference: imageFile.name,
-                })
-              }
-            >
-              Transcribe screenshot
-            </button>
+            <div className="action-row">
+              <button
+                className="button button--primary"
+                disabled={!imageUrl || extracting}
+                onClick={() => extract(false)}
+              >
+                {extracting ? "Extracting…" : "Extract code"}
+              </button>
+              <button
+                className="button"
+                disabled={!imageUrl || extracting}
+                onClick={() => reviewImage("")}
+              >
+                Transcribe manually
+              </button>
+              {extracting && (
+                <button className="button" onClick={() => pending.current?.abort()}>
+                  Cancel extraction
+                </button>
+              )}
+              {cloudOffer && (
+                <button className="button" onClick={() => extract(true)}>
+                  Try cloud fallback
+                </button>
+              )}
+            </div>
           </>
         )}
         {tab === "youtube" && (
@@ -276,8 +402,8 @@ export default function CapturePanel({ project, onReview }) {
               </button>
             </form>
             <p className="hint">
-              Save the video link and manually add the code. Frame extraction is
-              planned for later.
+              Save the video link and add the code manually. The Chrome
+              extension can also send the visible frame and its timestamp.
             </p>
             {reference && (
               <div className="reference-box">
@@ -311,8 +437,7 @@ export default function CapturePanel({ project, onReview }) {
       </div>
       <div className="capture-history">
         <h3>
-          Capture history{" "}
-          <span className="hint">{project.captures.length}</span>
+          Capture history <span className="hint">{project.captures.length}</span>
         </h3>
         <p className="hint">
           Saved code and source references. Reopen a capture to review it.

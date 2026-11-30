@@ -1,61 +1,86 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Dialog from "./Dialog";
 import CodeEditor from "./CodeEditor";
 import {
   EXTENSIONS,
   LANGUAGES,
-  proposeMerge,
   unusedFilename,
   validateName,
 } from "../lib/project";
+import { planMerge } from "../lib/merge";
+import { apiRequest } from "../lib/api";
 
 export default function ReviewDialog({
   capture,
   project,
   settings,
+  apiBase = "",
+  cloudReady = false,
   onSave,
   onClose,
 }) {
   const [filename, setFilename] = useState(() =>
     unusedFilename(project.files, capture.filename),
   );
-  const [language, setLanguage] = useState(
-    capture.language || project.language,
-  );
+  const [language, setLanguage] = useState(capture.language || project.language);
   const [code, setCode] = useState(capture.code);
-  const [mode, setMode] = useState("new");
+  const matchingFile = project.files.find(
+    (file) => file.name.toLowerCase() === String(capture.mergeTarget || "").toLowerCase(),
+  );
+  const [mode, setMode] = useState(matchingFile ? "merge" : "new");
   const [targetId, setTargetId] = useState(
-    project.selectedFileId || project.files[0]?.id || "",
+    matchingFile?.id || project.selectedFileId || project.files[0]?.id || "",
   );
   const [editedProposal, setEditedProposal] = useState(null);
+  const [strategyNote, setStrategyNote] = useState("");
+  const [aiError, setAiError] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
   const [error, setError] = useState("");
+  const edited = useRef(false);
+  const aiRequest = useRef(null);
   const target = project.files.find((file) => file.id === targetId);
-  const suggestion = proposeMerge(target?.code || "", code);
-  const proposed = editedProposal ?? suggestion.code;
+  const plan = planMerge(target?.code || "", code);
+  const proposed = editedProposal ?? plan.code;
   const mismatch = mode === "merge" && target && target.language !== language;
+  const basis = target?.code || "";
+
+  useEffect(() => () => aiRequest.current?.abort(), []);
+  useEffect(() => {
+    aiRequest.current?.abort();
+    setAiBusy(false);
+    setAiError("");
+    setStrategyNote("");
+    setEditedProposal(null);
+    edited.current = false;
+  }, [code, language, targetId, basis, mode, project.id]);
 
   function submit(event) {
     event.preventDefault();
+    const live = project.files.find((file) => file.id === targetId);
     const message = !code.trim()
       ? "Add some code before saving this capture."
       : mode === "new"
         ? validateName(filename, project.files, null, true)
-        : !target
+        : !live
           ? "Choose a target file."
           : mismatch
             ? "The capture and target file must use the same language."
-            : !proposed.trim()
-              ? "The proposed file is empty."
-              : "";
+            : live.code !== basis
+              ? "This file changed after the preview was made. Review the merge again."
+              : !proposed.trim()
+                ? "The proposed file is empty."
+                : "";
     setError(message);
-    if (!message)
+    if (!message) {
       onSave({
         filename: filename.trim(),
         language,
         code,
         targetId: mode === "merge" ? targetId : null,
         proposedCode: proposed,
+        basisCode: basis,
       });
+    }
   }
 
   function changeLanguage(value) {
@@ -66,25 +91,67 @@ export default function ReviewDialog({
         `${filename.replace(/\.[^.]+$/, "")}.${EXTENSIONS[value]}`,
       ),
     );
-    setEditedProposal(null);
     setError("");
   }
+
+  async function requestAi(provider = "local") {
+    if (!target || edited.current) return;
+    const controller = new AbortController();
+    aiRequest.current?.abort();
+    aiRequest.current = controller;
+    const snapshot = { code, basis, targetId, language };
+    setAiBusy(true);
+    setAiError("");
+    try {
+      const result = await apiRequest(apiBase, "/api/merge", {
+        method: "POST",
+        signal: controller.signal,
+        body: {
+          filename: target.name,
+          language,
+          existingCode: basis,
+          incomingCode: code,
+          regions: plan.regions,
+          provider,
+          cloudConsent: provider === "cloud",
+        },
+      });
+      if (controller.signal.aborted || edited.current) return;
+      if (
+        snapshot.code !== code ||
+        snapshot.basis !== basis ||
+        snapshot.targetId !== targetId ||
+        snapshot.language !== language
+      ) {
+        return;
+      }
+      setEditedProposal(result.code);
+      setStrategyNote(result.explanation || "AI suggestion applied to the preview.");
+    } catch (problem) {
+      if (problem.name === "AbortError") return;
+      setAiError(problem.message);
+    } finally {
+      if (aiRequest.current === controller) setAiBusy(false);
+    }
+  }
+
+  const sourceLabel =
+    capture.sourceType === "demo"
+      ? "Preset sample"
+      : capture.provider
+        ? `AI extraction · ${capture.provider}`
+        : capture.sourceType === "youtube"
+          ? "YouTube reference"
+          : "Manual transcription";
 
   return (
     <Dialog title="Review capture" onClose={onClose} wide>
       <form onSubmit={submit}>
         <div className="review-meta">
-          <span className="status-chip">
-            {capture.sourceType === "demo"
-              ? "Preset sample"
-              : "Manual transcription"}
-          </span>
+          <span className="status-chip">{sourceLabel}</span>
           <label className="field">
             Capture language
-            <select
-              value={language}
-              onChange={(event) => changeLanguage(event.target.value)}
-            >
+            <select value={language} onChange={(event) => changeLanguage(event.target.value)}>
               {LANGUAGES.map((item) => (
                 <option key={item}>{item}</option>
               ))}
@@ -95,11 +162,16 @@ export default function ReviewDialog({
           <section className="review-pane">
             <h3>Source · {capture.label}</h3>
             {capture.imageUrl ? (
-              <img
-                className="review-image"
-                src={capture.imageUrl}
-                alt="Screenshot to transcribe"
-              />
+              <>
+                <img className="review-image" src={capture.imageUrl} alt="Screenshot to transcribe" />
+                {capture.sourceType === "youtube" && capture.reference && (
+                  <div className="modal__body">
+                    <a href={capture.reference} target="_blank" rel="noreferrer">
+                      Open video reference ↗
+                    </a>
+                  </div>
+                )}
+              </>
             ) : capture.sourceType === "youtube" ? (
               <div className="modal__body">
                 <p>Open your video reference and add its code on the right.</p>
@@ -110,15 +182,12 @@ export default function ReviewDialog({
                 )}
               </div>
             ) : capture.sourceType === "demo" ? (
-              <pre className="source-code">
-                {capture.sourceCode || capture.code}
-              </pre>
+              <pre className="source-code">{capture.sourceCode || capture.code}</pre>
             ) : (
               <div className="modal__body">
                 <p>Original image: {capture.reference || capture.label}</p>
                 <p className="hint">
-                  Image previews are session only. Your saved transcription is
-                  on the right.
+                  Image previews are session only. Your saved transcription is on the right.
                 </p>
               </div>
             )}
@@ -129,7 +198,6 @@ export default function ReviewDialog({
               code={code}
               onChange={(value) => {
                 setCode(value);
-                setEditedProposal(null);
                 setError("");
               }}
               fontSize={settings.fontSize}
@@ -139,6 +207,14 @@ export default function ReviewDialog({
           </section>
         </div>
         <div className="modal__body stack">
+          {capture.warnings?.length > 0 && (
+            <p className="hint">{capture.warnings.join(" ")}</p>
+          )}
+          {capture.confidence && (
+            <p className="hint">
+              Language confidence is {capture.confidence}. This is advisory, not a measured score.
+            </p>
+          )}
           <fieldset className="save-options">
             <legend>Where should this code go?</legend>
             <label>
@@ -189,7 +265,6 @@ export default function ReviewDialog({
                   value={targetId}
                   onChange={(event) => {
                     setTargetId(event.target.value);
-                    setEditedProposal(null);
                     setError("");
                   }}
                 >
@@ -202,33 +277,62 @@ export default function ReviewDialog({
               </label>
               {mismatch && (
                 <p className="error-text">
-                  This capture is {language}; the target is {target.language}.
-                  Choose a matching file or correct the capture language.
+                  This capture is {language}; the target is {target.language}. Choose a matching
+                  file or correct the capture language.
                 </p>
               )}
-              <p className="hint">
-                {suggestion.unchanged
-                  ? "The candidate adds no new trailing code."
-                  : `${suggestion.overlap} exact overlapping lines skipped at the boundary.`}{" "}
-                Check both versions. This simple merge cannot resolve changed or
-                reordered code.
-              </p>
+              <p className="hint">{strategyNote || plan.explanation}</p>
               <div className="action-row">
                 <button
                   type="button"
                   className="button button--small"
-                  onClick={() => setEditedProposal(suggestion.code)}
+                  onClick={() => {
+                    edited.current = true;
+                    setEditedProposal(plan.appendCode);
+                    setStrategyNote(
+                      "Manual append preview. Exact boundary overlap is skipped. Nothing is saved until you accept it.",
+                    );
+                  }}
                 >
                   Reset append preview
                 </button>
                 <button
                   type="button"
                   className="button button--small"
-                  onClick={() => setEditedProposal(code)}
+                  onClick={() => {
+                    edited.current = true;
+                    setEditedProposal(code);
+                    setStrategyNote("Full replacement preview. The current file would be replaced only if you accept it.");
+                  }}
                 >
                   Preview full replacement
                 </button>
+                {plan.ambiguous && (
+                  <button
+                    type="button"
+                    className="button button--small"
+                    disabled={aiBusy || edited.current}
+                    onClick={requestAi}
+                  >
+                    {aiBusy ? "Asking the model…" : "Suggest merge with local AI"}
+                  </button>
+                )}
+                {cloudReady && plan.ambiguous && (
+                  <button
+                    type="button"
+                    className="button button--small"
+                    disabled={aiBusy || edited.current}
+                    onClick={() => requestAi("cloud")}
+                  >
+                    Suggest merge with cloud fallback
+                  </button>
+                )}
               </div>
+              {aiError && (
+                <p className="error-text" role="alert">
+                  {aiError}
+                </p>
+              )}
               <div className="review-grid merge-grid">
                 <section className="review-pane">
                   <h3>Current file · {target?.name}</h3>
@@ -238,7 +342,10 @@ export default function ReviewDialog({
                   <h3>Proposed file · editable</h3>
                   <CodeEditor
                     code={proposed}
-                    onChange={setEditedProposal}
+                    onChange={(value) => {
+                      edited.current = true;
+                      setEditedProposal(value);
+                    }}
                     label="Proposed merged code"
                     fontSize={settings.fontSize}
                     wordWrap={settings.wordWrap}
@@ -257,11 +364,7 @@ export default function ReviewDialog({
           <button type="button" className="button" onClick={onClose}>
             Discard review
           </button>
-          <button
-            type="submit"
-            className="button button--primary"
-            disabled={mismatch}
-          >
+          <button type="submit" className="button button--primary" disabled={mismatch}>
             {mode === "new" ? "Save as new file" : "Accept proposed changes"}
           </button>
         </footer>
