@@ -12,6 +12,12 @@ import { apiRequest } from "../lib/api";
 import { cloudMerge } from "../lib/cloudApi";
 import { loadCloudConfig } from "../lib/cloudConfig";
 import { turnstileToken } from "../lib/turnstile";
+import {
+  assessSyntax,
+  INCOMPLETE_EXTRACTION_MESSAGE,
+  INVALID_EXTRACTION_MESSAGE,
+  reviewSaveGate,
+} from "../lib/syntaxCheck";
 
 export default function ReviewDialog({
   capture,
@@ -39,6 +45,7 @@ export default function ReviewDialog({
   const [aiError, setAiError] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
   const [error, setError] = useState("");
+  const [accepted, setAccepted] = useState("");
   const edited = useRef(false);
   const aiRequest = useRef(null);
   const target = project.files.find((file) => file.id === targetId);
@@ -46,6 +53,20 @@ export default function ReviewDialog({
   const proposed = editedProposal ?? plan.code;
   const mismatch = mode === "merge" && target && target.language !== language;
   const basis = target?.code || "";
+  const checkSyntax =
+    Boolean(capture.provider) ||
+    capture.syntaxFlagged === true ||
+    capture.syntaxState === "invalid" ||
+    capture.syntaxState === "incomplete";
+  const syntax = checkSyntax
+    ? assessSyntax(code, language)
+    : { state: "unchecked", message: "", reason: "unchecked" };
+  const acknowledged = accepted === `${language}\n${code}`;
+  const reviewWarnings = (capture.warnings || []).filter(
+    (warning) =>
+      warning !== INVALID_EXTRACTION_MESSAGE &&
+      warning !== INCOMPLETE_EXTRACTION_MESSAGE,
+  );
 
   useEffect(() => () => aiRequest.current?.abort(), []);
   useEffect(() => {
@@ -73,17 +94,26 @@ export default function ReviewDialog({
               : !proposed.trim()
                 ? "The proposed file is empty."
                 : "";
-    setError(message);
-    if (!message) {
-      onSave({
-        filename: filename.trim(),
-        language,
-        code,
-        targetId: mode === "merge" ? targetId : null,
-        proposedCode: proposed,
-        basisCode: basis,
-      });
+    if (message) {
+      setError(message);
+      return;
     }
+    const gate = reviewSaveGate({ syntax, acknowledged });
+    if (!gate.ok) {
+      setAccepted(`${language}\n${code}`);
+      setError(gate.message);
+      return;
+    }
+    onSave({
+      filename: filename.trim(),
+      language,
+      code,
+      targetId: mode === "merge" ? targetId : null,
+      proposedCode: proposed,
+      basisCode: basis,
+      syntaxFlagged: syntax.state === "invalid",
+      syntaxState: checkSyntax ? syntax.state : "",
+    });
   }
 
   function changeLanguage(value) {
@@ -234,8 +264,13 @@ export default function ReviewDialog({
           </section>
         </div>
         <div className="modal__body stack">
-          {capture.warnings?.length > 0 && (
-            <p className="hint">{capture.warnings.join(" ")}</p>
+          {syntax.message && (
+            <p className="hint" role="status">
+              {syntax.message}
+            </p>
+          )}
+          {reviewWarnings.length > 0 && (
+            <p className="hint">{reviewWarnings.join(" ")}</p>
           )}
           {capture.confidence && (
             <p className="hint">

@@ -28,5 +28,10 @@
   {"id":"text-2","language":"Text","filename":"todo.txt","code":"Step 1. Open the project.\nStep 2. Read the caption.\n"},
   {"id":"text-3","language":"Text","filename":"mixed.txt","code":"int value = 1;\nprintf(\"%d\", value);\nstd::cout << value;\n"},
   {"id":"text-4","language":"Text","filename":"caption.txt","code":"The next slide explains the loop. No code is shown yet.\n"},
-  {"id":"text-5","language":"Text","filename":"ambiguous.txt","code":"return 1\n"}
+  {"id":"text-5","language":"Text","filename":"ambiguous.txt","code":"return 1\n"},
+  {"id":"js-wrap-comment","language":"JavaScript","filename":"price.js","code":"// Calculate the final price including tax and shipping for the order before showing it.\nconst total = price + tax + shipping;\n"},
+  {"id":"js-wrap-string","language":"JavaScript","filename":"label.js","code":"const label = \"Calculate the final price including tax and shipping for the order before showing it.\";\n"},
+  {"id":"js-wrap-expr","language":"JavaScript","filename":"total.js","code":"const total = price * quantity + tax * rate + shipping * zones + discount * members;\n"},
+  {"id":"py-wrap-comment","language":"Python","filename":"price.py","code":"# Calculate the final price including tax and shipping for the order before showing it.\ntotal = price + tax + shipping\n"},
+  {"id":"js-clip-string","language":"JavaScript","filename":"label.js","code":"const label = \"Calculate the final price including tax and shipping for the order before showing it.\";\n","visibleCode":"const label = \"Calculate the final price including tax and ship\n"}
 ]

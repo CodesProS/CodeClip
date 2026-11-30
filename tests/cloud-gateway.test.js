@@ -218,6 +218,56 @@ test("compiler requests reject bad languages, paths, and map real provider field
   assert.equal(result.provider, "onlinecompiler");
 });
 
+test("hosted extraction flags a wrapped comment and sends the same prompt", async () => {
+  const broken =
+    "// Calculate the final price including tax and\nshipping for the order before showing it.\nconst total = price + tax + shipping;\n";
+  let system = "";
+  const response = await handle(
+    post("/api/extract", {
+      image: "abc",
+      mimeType: "image/png",
+      languageHint: "JavaScript",
+    }),
+    baseEnv(),
+    deps(memoryStore(), {
+      fetch: async (_url, options) => {
+        system = JSON.parse(options.body).systemInstruction.parts[0].text;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        code: broken,
+                        language: "JavaScript",
+                        visibleFilename: "price.js",
+                        confidence: "high",
+                        warnings: [],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        };
+      },
+    }),
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.code, broken);
+  assert.equal(body.provider, "gemini");
+  assert.equal(body.syntax.state, "invalid");
+  assert.equal(body.syntax.reason, "comment-wrap");
+  assert.match(system, /wrapped single-line comment/);
+  assert.match(system, /Cropped or cut-off text stays cropped/);
+});
+
 test("routing stays local-first and cloud requires consent", () => {
   assert.equal(routeExtraction({ mode: "auto", localReady: true, cloudReady: true, consent: false }).provider, "local");
   assert.equal(routeExtraction({ mode: "auto", localReady: false, cloudReady: true, consent: false }).provider, "consent");
