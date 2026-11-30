@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import CapturePanel from "./CapturePanel";
 import EditorPanel from "./EditorPanel";
+import FileActionsMenu from "./FileActionsMenu";
 import ReviewDialog from "./ReviewDialog";
 import Dialog from "./Dialog";
 import {
@@ -97,7 +98,9 @@ export default function Workspace({
     if (review.targetId) {
       const live = project.files.find((item) => item.id === review.targetId);
       if (!live || live.code !== review.basisCode) {
-        notify("That file changed. Review the merge again before accepting it.");
+        notify(
+          "That file changed. Review the merge again before accepting it.",
+        );
         return;
       }
     }
@@ -176,9 +179,12 @@ export default function Workspace({
           )}
           <div className="file-list">
             {project.files.map((item) => (
-              <div className="file-row" key={item.id}>
+              <div
+                className={`file-row${item.id === file?.id ? " file-row--active" : ""}`}
+                key={item.id}
+              >
                 <button
-                  className={item.id === file?.id ? "active" : ""}
+                  className="file-open"
                   aria-current={item.id === file?.id ? "true" : undefined}
                   onClick={() =>
                     update(() => ({ selectedFileId: item.id }), false)
@@ -187,22 +193,11 @@ export default function Workspace({
                   <span className="file-icon">{EXTENSIONS[item.language]}</span>
                   <span>{item.name}</span>
                 </button>
-                <div className="file-row-actions">
-                  <button
-                    className="text-button"
-                    aria-label={`Rename ${item.name}`}
-                    onClick={() => openFileDialog("rename", item)}
-                  >
-                    Rename
-                  </button>
-                  <button
-                    className="text-button danger-text"
-                    aria-label={`Delete ${item.name}`}
-                    onClick={() => openFileDialog("delete", item)}
-                  >
-                    Delete
-                  </button>
-                </div>
+                <FileActionsMenu
+                  name={item.name}
+                  onRename={() => openFileDialog("rename", item)}
+                  onDelete={() => openFileDialog("delete", item)}
+                />
               </div>
             ))}
           </div>
@@ -237,7 +232,10 @@ export default function Workspace({
           project={project}
           settings={settings}
           apiBase={apiBase}
-          cloudReady={Boolean(health?.cloudFallbackConfigured) || settings?.cloudConsent === true}
+          cloudReady={
+            Boolean(health?.cloudFallbackConfigured) ||
+            settings?.cloudConsent === true
+          }
           onSave={saveCapture}
           onClose={() => setCapture(null)}
         />
