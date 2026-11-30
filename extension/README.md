@@ -15,7 +15,7 @@ This unpacked Chrome extension sends a visible webpage, or the visible frame of 
 
 After this extension is updated, open `chrome://extensions`, click Reload on CodeClip Capture, then refresh every open CodeClip tab.
 
-The extension asks for `activeTab`, `scripting`, `storage`, and `tabs`. It can read loopback pages. A GitHub Pages origin needs an extra permission the first time you send to `https://<user>.github.io`. It does not request access to every website, and it does not send a capture to an unrelated localhost tab. Paste a Pages address whose path is not `/CodeClip/` into the extension and it will accept that path too.
+The extension asks for `activeTab`, `scripting`, `storage`, and `tabs`. It can read loopback pages. The first send to `https://nihalcode.github.io/CodeClip/` or `https://codespros.github.io/CodeClip/` asks for that site only. It does not request access to every website, and it does not replace a selected public destination with a local tab.
 
 Captures stay in `chrome.storage.session` for at most ten minutes. Cropping does not expire the capture. A failed send stays retryable until you cancel, the project accepts it, or the ten minutes pass. Browser settings pages and other extension pages are rejected. Fullscreen or protected players may block the screenshot; leave fullscreen and crop manually if the video region is not detected.
 

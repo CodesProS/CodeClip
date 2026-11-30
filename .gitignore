@@ -4,6 +4,9 @@ build/
 .cache/
 .env*
 !.env.example
+.dev.vars
+cloud/.dev.vars
+.wrangler/
 .vite/
 vite.config.*.timestamp-*
 *-debug.log*

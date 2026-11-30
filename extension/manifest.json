@@ -5,7 +5,10 @@
   "description": "Send the visible webpage or a YouTube frame to an open CodeClip project.",
   "permissions": ["activeTab", "scripting", "storage", "tabs"],
   "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
-  "optional_host_permissions": ["https://*.github.io/*"],
+  "optional_host_permissions": [
+    "https://nihalcode.github.io/*",
+    "https://codespros.github.io/*"
+  ],
   "background": {
     "service_worker": "background.js",
     "type": "module"

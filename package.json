@@ -12,7 +12,9 @@
     "preview": "vite preview",
     "test": "node --test",
     "server": "node server/index.js",
-    "start": "node server/index.js --static"
+    "start": "node server/index.js --static",
+    "cloud:dev": "wrangler dev --config cloud/wrangler.jsonc",
+    "cloud:deploy": "wrangler deploy --config cloud/wrangler.jsonc"
   },
   "dependencies": {
     "express": "^4.22.3",
@@ -22,6 +24,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.0.0",
-    "vite": "^8.0.5"
+    "vite": "^8.0.5",
+    "wrangler": "^4.169.1"
   }
 }

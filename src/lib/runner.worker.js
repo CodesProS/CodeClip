@@ -1,27 +1,36 @@
 // Runs one program at a time, away from the page, so a long-running program
 // can be stopped by terminating this worker.
-import { cleanPythonTraceback, formatValue, runJavaScript } from "./runner.js";
+import {
+  cleanPythonTraceback,
+  createPythonLoader,
+  formatValue,
+  runJavaScript,
+} from "./runner.js";
 
 const PYODIDE_URL = "https://cdn.jsdelivr.net/npm/pyodide@0.29.5/";
-let pyodide = null;
+const python = createPythonLoader({
+  load: () =>
+    import(/* @vite-ignore */ `${PYODIDE_URL}pyodide.mjs`).then(({ loadPyodide }) =>
+      loadPyodide({ indexURL: PYODIDE_URL }),
+    ),
+});
 
 function write(stream, text) {
   self.postMessage({ type: "output", stream, text });
 }
 
 async function loadPython() {
-  if (!pyodide) {
-    self.postMessage({ type: "loading" });
-    pyodide = import(/* @vite-ignore */ `${PYODIDE_URL}pyodide.mjs`)
-      .then(({ loadPyodide }) => loadPyodide({ indexURL: PYODIDE_URL }))
-      .catch((problem) => {
-        pyodide = null;
-        throw new Error(
-          `The Python runtime could not be downloaded. Check your connection and try again. (${problem.message})`,
-        );
-      });
+  const first = !python.pending;
+  if (first) self.postMessage({ type: "loading" });
+  try {
+    return await python.load();
+  } catch (problem) {
+    throw new Error(
+      problem.message.startsWith("Python is still loading")
+        ? problem.message
+        : `The Python runtime could not be downloaded. Check your connection and try again. (${problem.message})`,
+    );
   }
-  return pyodide;
 }
 
 async function runPython(code, stdin, filename) {

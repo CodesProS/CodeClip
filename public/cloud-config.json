@@ -1,0 +1,6 @@
+{
+  "apiUrl": "https://codeclip-api.nihalsamavedam0902.workers.dev",
+  "turnstileSiteKey": "0x4AAAAAAGZNm5oxIRS5oNZa",
+  "inferenceProvider": "gemini",
+  "compilerProvider": "onlinecompiler"
+}

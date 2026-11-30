@@ -26,7 +26,7 @@ export class InferenceGate {
         new ApiError(
           429,
           "server_busy",
-          "The local model is busy. Wait for the current request to finish, then try again.",
+          `The local model is busy (${this.waiting.length} already waiting, 1 running). Wait and try again. A screenshot is sent to hosted Gemini only after you allow cloud processing in Settings.`,
         ),
       );
     }

@@ -1,0 +1,5 @@
+# Local `wrangler dev` only. Do not put real keys in git.
+# Copy this file to cloud/.dev.vars and fill it from your ignored root .env.
+GEMINI_API_KEY=
+ONLINECOMPILER_API_KEY=
+TURNSTILE_SECRET_KEY=

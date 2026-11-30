@@ -8,12 +8,13 @@ The visual frontend is the existing one. `src/index.css` is unchanged.
 
 - Browser-local accounts and project storage.
 - Project and file management, editor tabs, undo/redo, find, copy, download, and ZIP export.
-- JavaScript and Python execution in the browser. Java, C, C++, and Text are editing and extraction languages only.
+- JavaScript and Python execution in the browser. Java, C, and C++ compile through the hosted OnlineCompiler.io gateway after you allow cloud execution. Text stays an editing language.
 - Preset samples and manual screenshot transcription.
 - Local Qwen extraction of PNG, JPEG, and WebP screenshots, with a suggested language and filename that you can override.
 - Deterministic merging for exact overlap, contained captures, and unambiguous edits. Ambiguous merges can request a local Qwen suggestion. Files change only when you accept the preview.
 - A Chrome extension that sends the visible page, or a visible YouTube frame and timestamp, into the open project.
-- Optional Gemini Flash fallback, disabled unless you configure a free-tier key and approve a request.
+- Optional Gemini Flash fallback on the local companion, disabled unless you configure a free-tier key and approve a request.
+- A separate hosted Gemini path on the public site. It does not need Ollama, the companion, or your own API key. You allow it once in Settings.
 - GitHub Pages for the static app. The public site does not run Ollama.
 
 ## Requirements
@@ -30,12 +31,16 @@ Intended local hardware for the vision model is an NVIDIA RTX 4070 Laptop with 1
 ```
 React app (Vite, /CodeClip/ in production)
         |
-        |  same-origin /api, or http://127.0.0.1:8787 with a pairing token
-        v
-Express companion (loopback only)
+        |-- Express companion on 127.0.0.1 only
+        |       +-- Ollama qwen3-vl:4b-instruct
+        |       +-- optional companion Gemini, off by default
         |
-        +-- Ollama qwen3-vl:4b-instruct
-        +-- optional free-tier Gemini, off by default
+        |-- Cloudflare Worker (free plan, shared by both GitHub Pages sites)
+        |       +-- Gemini Flash for extraction and cautious merges
+        |       +-- OnlineCompiler.io for Java, C, and C++
+        |
+        |-- Browser JavaScript worker
+        +-- Pyodide worker, downloaded the first time you run Python
 ```
 
 Accounts, projects, files, and capture history stay in `localStorage`. Screenshot bytes and the pairing token are not stored. The extension does not use a cloud relay.
@@ -166,6 +171,21 @@ Vision and merge evaluation scripts live in `eval/`. `node eval/render-fixtures.
 - Cloud fallback is unavailable: it is off unless `.env` enables it with a free-tier key and an allowlisted model.
 - GitHub Pages cannot find assets: the site must be served under `/CodeClip/`.
 
+## Hosted cloud mode
+
+Visitors can use the public site without Ollama or a compiler install.
+
+1. Open the site, create an account, and create a project. Accounts stay in this browser.
+2. In Settings, choose Auto, Local AI, Cloud AI, or Manual. Allow cloud processing before the first hosted request. The notice covers Gemini and OnlineCompiler.io, including that free-tier Gemini content may be used to improve Google's products.
+3. Add a screenshot, or send one from the Chrome extension to `https://nihalcode.github.io/CodeClip/` or `https://codespros.github.io/CodeClip/`. A remembered public destination is not replaced by a local tab.
+4. Extract, review, and save. Then run the file. JavaScript and Python stay in the browser. Java, C, and C++ use the hosted compiler and batch program input.
+
+The Worker URL and Turnstile site key are public values in `public/cloud-config.json`. Provider keys are Worker secrets only. See `cloud/README.md` for deploy, quotas, and the kill switches `CLOUD_INFERENCE_ENABLED` and `CLOUD_COMPILE_ENABLED`.
+
+Free-tier quotas are shared by everyone using this Worker. When a limit is reached, the app stops and manual transcription still works. Hosted runs are not unlimited.
+
+Windows PowerShell should call `npm.cmd` and `npx.cmd`. Local startup remains `scripts\start-codeclip.cmd`.
+
 ## Known limits
 
-Java, C, and C++ are not executed. Python needs a first-run Pyodide download. Images larger than 8 MB, 8192 pixels on a side, or 12 million pixels are rejected instead of being resampled. One local inference runs at a time, with a short queue. There is no hosted inference backend.
+Java, C, and C++ need the hosted compiler and an explicit Run. They are not interactive terminals: stdin is sent with the run, and Stop only stops waiting. The provider compiles helper files of the same language and headers. A second file with its own `main` is left out. There is no Maven, CMake, or package install. A public Java class is sent as you wrote it. Python's first run still downloads Pyodide 0.29.5; later runs reuse it in that tab. Screenshots that are already within 8 MB, 8192 pixels, and 12 million pixels are unchanged. Larger ordinary screenshots are reduced in the browser. Extremely large images are still rejected. One local Qwen request runs at a time. The public site and the official site share one Worker and one daily quota.

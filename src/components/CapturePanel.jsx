@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { EXTENSIONS, extractDemo, formatDate, SAMPLES } from "../lib/project";
 import { apiRequest, connectionLabel, fileToBase64 } from "../lib/api";
+import { cloudExtract } from "../lib/cloudApi";
+import { loadCloudConfig } from "../lib/cloudConfig";
+import { prepareImage } from "../lib/imagePrep";
+import { routeExtraction } from "../lib/providerRouting";
 import { filenameHintForCapture } from "../lib/sourceUrl";
+import { turnstileToken } from "../lib/turnstile";
 
 function bytesFromBase64(value) {
   const binary = atob(value);
@@ -19,6 +24,7 @@ export default function CapturePanel({
   health = null,
   externalCapture = null,
   onExternalHandled,
+  settings = null,
 }) {
   const [tab, setTab] = useState("sample");
   const [sampleId, setSampleId] = useState(SAMPLES[0].id);
@@ -37,7 +43,6 @@ export default function CapturePanel({
   const generation = useRef(0);
   const handledExternal = useRef(null);
   const sample = SAMPLES.find((item) => item.id === sampleId);
-  const cloudReady = Boolean(health?.cloudFallbackConfigured);
 
   useEffect(() => {
     if (!imageFile) {
@@ -52,47 +57,56 @@ export default function CapturePanel({
   useEffect(() => {
     if (!externalCapture?.image || handledExternal.current === externalCapture) return;
     handledExternal.current = externalCapture;
-    try {
-      const file = new File(
-        [bytesFromBase64(externalCapture.image)],
-        externalCapture.filename || "capture.png",
-        { type: externalCapture.mimeType || "image/png" },
-      );
-      pending.current?.abort();
-      generation.current += 1;
-      setTab("image");
-      setError("");
-      setImageError("");
-      setCloudOffer(false);
-      setImageMeta({
-        sourceType: externalCapture.sourceType || "image",
-        reference: externalCapture.reference || "",
-      });
-      setImageFile(file);
-    } catch {
-      setImageError("The capture from the extension could not be read.");
-    } finally {
-      onExternalHandled?.();
-    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const file = new File(
+          [bytesFromBase64(externalCapture.image)],
+          externalCapture.filename || "capture.png",
+          { type: externalCapture.mimeType || "image/png" },
+        );
+        pending.current?.abort();
+        generation.current += 1;
+        setTab("image");
+        setError("");
+        setImageError("");
+        setCloudOffer(false);
+        setImageMeta({
+          sourceType: externalCapture.sourceType || "image",
+          reference: externalCapture.reference || "",
+        });
+        const prepared = await prepareImage(file);
+        if (!cancelled) setImageFile(prepared.file);
+      } catch {
+        if (!cancelled) setImageError("The capture from the extension could not be read.");
+      } finally {
+        onExternalHandled?.();
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [externalCapture]);
 
-  function chooseImage(file) {
+  async function chooseImage(file) {
     if (!file) return;
-    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
-      setImageError("Choose a PNG, JPG, or WebP image.");
-      return;
-    }
-    if (file.size > 8 * 1024 * 1024) {
-      setImageError("Choose an image smaller than 8 MB.");
-      return;
-    }
     pending.current?.abort();
     generation.current += 1;
     setImageError("");
     setError("");
     setCloudOffer(false);
     setImageMeta(null);
-    setImageFile(file);
+    try {
+      const prepared = await prepareImage(file);
+      setImageFile(prepared.file);
+      if (prepared.resized) {
+        setImageError("");
+        setError("The screenshot was reduced so the code stays readable and within the size limit. This preview is what will be sent.");
+      }
+    } catch (problem) {
+      setImageFile(null);
+      setImageError(problem.message || "That image could not be prepared.");
+    }
   }
 
   async function loadSample() {
@@ -169,18 +183,82 @@ export default function CapturePanel({
     });
   }
 
-  async function extract(consent = false) {
-    if (!imageFile) return;
+  function beginExtract() {
     const controller = new AbortController();
     pending.current?.abort();
     pending.current = controller;
     const requestId = generation.current + 1;
     generation.current = requestId;
-    const file = imageFile;
-    const projectId = project.id;
     setExtracting(true);
     setError("");
     setCloudOffer(false);
+    return { controller, requestId, file: imageFile, projectId: project.id };
+  }
+
+  function finishExtract(controller) {
+    if (pending.current === controller) {
+      pending.current = null;
+      setExtracting(false);
+    }
+  }
+
+  async function extractCloud() {
+    if (!imageFile) return;
+    if (settings?.cloudConsent !== true) {
+      setError(
+        "Allow cloud processing in Settings before sending a screenshot. Hosted Gemini runs outside this computer, and free-tier content may be used to improve Google's products.",
+      );
+      return;
+    }
+    const { controller, requestId, file, projectId } = beginExtract();
+    try {
+      const config = await loadCloudConfig();
+      if (!config.apiUrl) throw new Error("Hosted AI is not configured for this site.");
+      const token = await turnstileToken(config.turnstileSiteKey, "extract");
+      const image = await fileToBase64(file);
+      if (controller.signal.aborted) return;
+      const result = await cloudExtract(
+        config.apiUrl,
+        {
+          image,
+          mimeType: file.type,
+          filenameHint: filenameHintForCapture(imageMeta?.reference),
+          languageHint: project.language,
+          existingNames: project.files.map((item) => item.name),
+          turnstileToken: token,
+        },
+        controller.signal,
+      );
+      if (generation.current !== requestId || project.id !== projectId) return;
+      reviewImage(result.code, result);
+    } catch (problem) {
+      if (problem.name === "AbortError") return;
+      if (generation.current !== requestId) return;
+      setError(problem.message);
+    } finally {
+      finishExtract(controller);
+    }
+  }
+
+  async function extract() {
+    if (!imageFile) return;
+    const config = await loadCloudConfig();
+    const decision = routeExtraction({
+      mode: settings?.aiMode || "auto",
+      localReady: health?.localInferenceAvailable === true,
+      cloudReady: Boolean(config.apiUrl),
+      consent: settings?.cloudConsent === true,
+    });
+    if (decision.provider === "cloud") {
+      await extractCloud();
+      return;
+    }
+    if (decision.provider !== "local") {
+      setError(decision.message);
+      setCloudOffer(false);
+      return;
+    }
+    const { controller, requestId, file, projectId } = beginExtract();
     try {
       const image = await fileToBase64(file);
       if (controller.signal.aborted) return;
@@ -194,8 +272,8 @@ export default function CapturePanel({
           languageHint: project.language,
           filenameHint: filenameHintForCapture(imageMeta?.reference),
           existingNames: project.files.map((item) => item.name),
-          provider: consent ? "cloud" : "local",
-          cloudConsent: consent,
+          provider: "local",
+          cloudConsent: false,
         },
       });
       if (generation.current !== requestId || project.id !== projectId) return;
@@ -205,16 +283,14 @@ export default function CapturePanel({
       if (generation.current !== requestId) return;
       setError(problem.message);
       setCloudOffer(
-        cloudReady &&
-          ["ollama_unavailable", "model_missing", "model_timeout", "invalid_model_response"].includes(
+        settings?.cloudConsent === true &&
+          Boolean(config.apiUrl) &&
+          ["ollama_unavailable", "model_missing", "model_timeout", "invalid_model_response", "server_busy"].includes(
             problem.code,
           ),
       );
     } finally {
-      if (pending.current === controller) {
-        pending.current = null;
-        setExtracting(false);
-      }
+      finishExtract(controller);
     }
   }
 
@@ -307,7 +383,7 @@ export default function CapturePanel({
               }}
             >
               <strong>Drop a screenshot here</strong>
-              <span>or choose a file · PNG, JPG, WebP · up to 8 MB</span>
+              <span>or choose a file · PNG, JPG, WebP · large screenshots are reduced in the browser</span>
               <input
                 aria-label="Choose screenshot"
                 type="file"
@@ -346,7 +422,7 @@ export default function CapturePanel({
               <button
                 className="button button--primary"
                 disabled={!imageUrl || extracting}
-                onClick={() => extract(false)}
+                onClick={() => extract()}
               >
                 {extracting ? "Extracting…" : "Extract code"}
               </button>
@@ -363,8 +439,8 @@ export default function CapturePanel({
                 </button>
               )}
               {cloudOffer && (
-                <button className="button" onClick={() => extract(true)}>
-                  Try cloud fallback
+                <button className="button" onClick={() => extractCloud()}>
+                  Try hosted Gemini
                 </button>
               )}
             </div>

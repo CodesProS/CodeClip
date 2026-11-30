@@ -88,6 +88,27 @@ export const DEV_ORIGINS = Object.freeze([
   "http://localhost:5173",
 ]);
 export const DEFAULT_DESTINATION = "http://127.0.0.1:8787/CodeClip/";
+export const PUBLIC_PAGE_ORIGINS = Object.freeze([
+  "https://nihalcode.github.io",
+  "https://codespros.github.io",
+]);
+
+export function pagesPermissionPatterns() {
+  return PUBLIC_PAGE_ORIGINS.map((origin) => `${origin}/*`);
+}
+
+export function isPublicCodeClipUrl(value) {
+  try {
+    const url = new URL(String(value || ""));
+    return (
+      url.protocol === "https:" &&
+      PUBLIC_PAGE_ORIGINS.includes(url.origin) &&
+      normalizePath(url.pathname) === "/CodeClip"
+    );
+  } catch {
+    return false;
+  }
+}
 
 export function destinationUrl(value) {
   try {
@@ -214,6 +235,17 @@ export function chooseTransferTarget(tabs, options = {}) {
     };
   }
 
+  // A remembered public site stays selected even when a local tab is also open.
+  if (lastUrl && isPublicCodeClipUrl(lastUrl)) {
+    const last = pool.filter((tab) => sameDestination(tab.url, lastUrl));
+    const lastReady = last.filter((tab) => tab.ready === true);
+    if (lastReady.length === 1) return choice("last", lastReady[0]);
+    if (lastReady.length > 1) {
+      return ambiguous(lastReady, "Several tabs match the last CodeClip address. Activate the one you want.");
+    }
+    if (last.length === 1) return choice("last", last[0]);
+  }
+
   const ready = pool.filter((tab) => tab.ready === true);
   const localReady = ready.filter((tab) => isLocalProductionPage(tab.url));
   if (localReady.length === 1) return choice("local-production", localReady[0]);
@@ -247,7 +279,11 @@ export function chooseTransferTarget(tabs, options = {}) {
 }
 
 export function originsForDiscovery(storedOrigins, tabs) {
-  const origins = new Set([...LOCAL_PRODUCTION_ORIGINS, ...DEV_ORIGINS]);
+  const origins = new Set([
+    ...LOCAL_PRODUCTION_ORIGINS,
+    ...DEV_ORIGINS,
+    ...PUBLIC_PAGE_ORIGINS,
+  ]);
   for (const origin of storedOrigins || []) {
     if (typeof origin === "string" && origin) origins.add(origin);
   }
