@@ -171,10 +171,18 @@ async function probeTab(tab) {
   return { ...tab, ready: state.ready, phase: state.phase, reason: state.reason };
 }
 
+async function codeClipTabPatterns() {
+  const patterns = [...ATTACH_PATTERNS];
+  for (const origin of pagesPermissionPatterns()) {
+    if (await chrome.permissions.contains({ origins: [origin] })) patterns.push(origin);
+  }
+  return patterns;
+}
+
 async function candidateTabs(selectedUrl) {
   await ensurePagesScript().catch(() => {});
   const settings = await storedSettings();
-  const open = await chrome.tabs.query({});
+  const open = await chrome.tabs.query({ url: await codeClipTabPatterns() });
   const origins = originsForDiscovery(settings.origins, open);
   const interesting = open.filter((tab) => {
     if (!Number.isInteger(tab?.id) || !tab.url) return false;

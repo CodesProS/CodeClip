@@ -10,7 +10,15 @@ const popup = readFileSync(new URL("popup.js", extension), "utf8");
 const capturePanel = readFileSync(new URL("../src/components/CapturePanel.jsx", import.meta.url), "utf8");
 
 test("the extension opens a global side panel from the toolbar click", () => {
-  assert.equal(manifest.version, "1.2.0");
+  assert.equal(manifest.version, "1.2.1");
+  assert.deepEqual(manifest.host_permissions, [
+    "https://codespros.github.io/CodeClip/*",
+    "http://127.0.0.1:8787/*",
+    "http://localhost:8787/*",
+    "http://127.0.0.1:5173/*",
+    "http://localhost:5173/*",
+  ]);
+  assert.doesNotMatch(background, /chrome\.tabs\.query\(\{\}\)/);
   assert.ok(manifest.permissions.includes("sidePanel"));
   assert.equal(manifest.side_panel.default_path, "popup.html");
   assert.equal(manifest.action.default_popup, undefined);
@@ -42,6 +50,21 @@ test("the extension ships the CodeClip mark at the Chrome Web Store sizes", asyn
     assert.equal(bytes.readUInt32BE(16), size);
     assert.equal(bytes.readUInt32BE(20), size);
   }
+});
+
+test("the public privacy policy includes the Limited Use statement", () => {
+  const policy = readFileSync(new URL("../public/privacy/index.html", import.meta.url), "utf8");
+  assert.match(policy, /https:\/\/codespros\.github\.io\/CodeClip\/privacy\//);
+  assert.match(
+    policy,
+    /The use of information received from Google APIs will adhere to the Chrome Web Store User Data Policy, including the Limited Use requirements\./,
+  );
+  assert.match(policy, /Gemini/);
+  assert.match(policy, /Cloudflare/);
+  assert.match(policy, /OnlineCompiler\.io/);
+  const panel = readFileSync(new URL("popup.html", extension), "utf8");
+  assert.match(panel, /Privacy policy/);
+  assert.match(panel, /that page/);
 });
 
 test("the screenshot hint names local and cloud extraction", () => {
