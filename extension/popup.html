@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CodeClip Capture</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <span class="mark" aria-hidden="true">&lt;/&gt;</span>
+      <strong>CodeClip</strong>
+    </header>
+    <p id="status" class="hint">Capture the visible page, crop it, then send it to an open project.</p>
+    <button id="capture" class="primary" type="button">Capture visible page</button>
+    <canvas id="preview" hidden></canvas>
+    <p id="crop-hint" class="hint" hidden>Drag a rectangle around the code. Release to keep that crop.</p>
+    <label>
+      CodeClip address
+      <input id="origin" type="url" value="http://127.0.0.1:8787/CodeClip/" />
+    </label>
+    <div class="row">
+      <button id="send" type="button" disabled>Send to CodeClip</button>
+      <button id="cancel" type="button">Cancel</button>
+    </div>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

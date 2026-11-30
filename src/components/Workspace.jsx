@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import CapturePanel from "./CapturePanel";
 import EditorPanel from "./EditorPanel";
 import ReviewDialog from "./ReviewDialog";
@@ -18,8 +18,18 @@ export default function Workspace({
   settings,
   saveStatus,
   notify,
+  apiBase = "",
+  health = null,
+  incomingCapture = null,
+  onIncomingHandled,
 }) {
   const [capture, setCapture] = useState(null);
+  useEffect(() => {
+    const url = capture?.imageUrl;
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [capture]);
   const [fileDialog, setFileDialog] = useState(null);
   const [name, setName] = useState("");
   const [language, setLanguage] = useState(project.language);
@@ -84,6 +94,13 @@ export default function Workspace({
   }
 
   function saveCapture(review) {
+    if (review.targetId) {
+      const live = project.files.find((item) => item.id === review.targetId);
+      if (!live || live.code !== review.basisCode) {
+        notify("That file changed. Review the merge again before accepting it.");
+        return;
+      }
+    }
     const id = review.targetId || makeId();
     const captureId = capture.id || makeId();
     update((current) => {
@@ -190,7 +207,14 @@ export default function Workspace({
             ))}
           </div>
         </aside>
-        <CapturePanel project={project} onReview={setCapture} />
+        <CapturePanel
+          project={project}
+          onReview={setCapture}
+          apiBase={apiBase}
+          health={health}
+          externalCapture={incomingCapture}
+          onExternalHandled={onIncomingHandled}
+        />
         <EditorPanel
           file={file}
           files={project.files}
@@ -211,6 +235,8 @@ export default function Workspace({
           capture={capture}
           project={project}
           settings={settings}
+          apiBase={apiBase}
+          cloudReady={Boolean(health?.cloudFallbackConfigured)}
           onSave={saveCapture}
           onClose={() => setCapture(null)}
         />
