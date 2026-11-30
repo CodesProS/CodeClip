@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
-// "⋯" button beside a file name that opens Rename / Delete. The menu is
-// fixed-positioned so the scrolling file panel never clips it.
-function Icon({ d }) {
+const ICONS = {
+  rename: "M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4",
+  duplicate: "M8 8h12v12H8zM4 16V4h12",
+  delete: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
+};
+
+function Icon({ name }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -15,12 +20,15 @@ function Icon({ d }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d={d} />
+      <path d={ICONS[name]} />
     </svg>
   );
 }
 
-export default function FileActionsMenu({ name, onRename, onDelete }) {
+// "⋯" button that opens a small list of actions. The menu is rendered at the
+// app root so scrolling panels and hover transforms never clip or shift it.
+// actions: [{ label, icon: "rename" | "duplicate" | "delete", danger, onSelect }]
+export default function ActionsMenu({ label, actions, className = "" }) {
   const [position, setPosition] = useState(null);
   const button = useRef(null);
   const menu = useRef(null);
@@ -28,7 +36,7 @@ export default function FileActionsMenu({ name, onRename, onDelete }) {
 
   useEffect(() => {
     if (!open) return;
-    menu.current?.querySelector("button")?.focus();
+    menu.current?.querySelector("button")?.focus({ preventScroll: true });
     const closeOutside = (event) => {
       if (
         !menu.current?.contains(event.target) &&
@@ -47,23 +55,21 @@ export default function FileActionsMenu({ name, onRename, onDelete }) {
     };
   }, [open]);
 
-  function toggle() {
+  function toggle(event) {
+    event.preventDefault();
+    event.stopPropagation();
     if (open) return setPosition(null);
     const rect = button.current.getBoundingClientRect();
-    const menuHeight = 96;
+    const menuHeight = actions.length * 40 + 12;
     const below = rect.bottom + menuHeight + 8 < window.innerHeight;
     setPosition({
       top: below ? rect.bottom + 4 : rect.top - menuHeight - 4,
-      left: Math.max(8, rect.right - 160),
+      left: Math.max(8, rect.right - 170),
     });
   }
   function close() {
     setPosition(null);
     button.current?.focus();
-  }
-  function choose(action) {
-    setPosition(null);
-    action();
   }
   function onMenuKey(event) {
     const items = [...menu.current.querySelectorAll("button")];
@@ -84,36 +90,40 @@ export default function FileActionsMenu({ name, onRename, onDelete }) {
     <>
       <button
         ref={button}
-        className="file-more"
-        aria-label={`More actions for ${name}`}
+        className={`more-button ${className}`.trim()}
+        aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={toggle}
       >
         <span aria-hidden="true">⋯</span>
       </button>
-      {open && (
-        <div
-          ref={menu}
-          className="file-menu"
-          role="menu"
-          aria-label={`Actions for ${name}`}
-          style={{ top: position.top, left: position.left }}
-          onKeyDown={onMenuKey}
-        >
-          <button role="menuitem" onClick={() => choose(onRename)}>
-            <Icon d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" /> Rename
-          </button>
-          <button
-            role="menuitem"
-            className="file-menu__danger"
-            onClick={() => choose(onDelete)}
+      {open &&
+        createPortal(
+          <div
+            ref={menu}
+            className="actions-menu"
+            role="menu"
+            aria-label={label}
+            style={{ top: position.top, left: position.left }}
+            onKeyDown={onMenuKey}
           >
-            <Icon d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />{" "}
-            Delete
-          </button>
-        </div>
-      )}
+            {actions.map((action) => (
+              <button
+                key={action.label}
+                role="menuitem"
+                className={action.danger ? "actions-menu__danger" : ""}
+                onClick={() => {
+                  setPosition(null);
+                  action.onSelect();
+                }}
+              >
+                <Icon name={action.icon} /> {action.label}
+              </button>
+            ))}
+          </div>,
+          button.current.closest(".app") || document.body,
+        )}
     </>
   );
 }
