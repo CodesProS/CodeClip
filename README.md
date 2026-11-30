@@ -84,7 +84,9 @@ npm.cmd run build
 npm.cmd start
 ```
 
-Open `http://127.0.0.1:8787/CodeClip/`. This serves the same production build as GitHub Pages, plus the API on the same origin. The app listens only on loopback.
+`scripts\start-codeclip.ps1` runs those three commands after it checks Node, an already running Ollama service, and `qwen3-vl:4b-instruct`. It does not download Ollama or a model that is already installed. If Ollama is stopped, the script starts `ollama serve` only when port 11434 is closed.
+
+Open `http://127.0.0.1:8787/CodeClip/`. This serves the same production build as GitHub Pages, plus the API on the same origin. The app listens only on loopback. The local model uses a 4096-token context unless `OLLAMA_NUM_CTX` sets a value from 2048 to 8192.
 
 ## Extraction
 
@@ -116,12 +118,12 @@ The extension uses `captureVisibleTab` once per click. It does not download the 
 
 ## GitHub Pages
 
-The workflow `.github/workflows/deploy.yml` runs `npm test` and `npm run build`, then deploys `dist` to GitHub Pages. The site base path is `/CodeClip/`. Pages cannot run Express or Ollama. Without a local companion you can still register, edit, run JavaScript and Python, transcribe manually, and export files.
+The workflow `.github/workflows/deploy.yml` runs `npm test` and `npm run build`, then deploys `dist` to GitHub Pages. The site base path is `/CodeClip/`. That path is correct for any GitHub repository named CodeClip, including a personal fork and the official repository. A differently named repository can set `CODECLIP_BASE` to one path segment, such as `/Notes/`, before `npm run build` and `npm start`. No application source edit is required. Pages cannot run Express or Ollama. Without a local companion you can still register, edit, run JavaScript and Python, transcribe manually, and export files.
 
 To use your laptop's model from the public site:
 
 1. Run `npm.cmd run server` on the laptop. Leave Ollama on loopback.
-2. Add the exact Pages origin, such as `https://your-name.github.io`, to `ALLOWED_ORIGINS` in `.env`. Do not use a wildcard.
+2. Add each exact Pages origin, such as `https://your-name.github.io` and the official organization origin, to `ALLOWED_ORIGINS` in `.env`. Separate origins with commas. Do not use a wildcard.
 3. In CodeClip Settings, set the companion address to `http://127.0.0.1:8787` and paste the pairing token printed by the companion. The token is kept in tab memory only.
 4. Allow Chrome's local-network permission if it asks. Do not disable browser security.
 5. If the browser will not reach loopback, open `http://127.0.0.1:8787/CodeClip/` on the same machine instead.
@@ -149,7 +151,7 @@ npm.cmd run build
 
 Tests use Node's built-in runner and mock the model. They do not prove extraction accuracy.
 
-Vision and merge evaluation scripts live in `eval/`. They record measurements only when Ollama and `qwen3-vl:4b-instruct` are installed. They were not run against a live model in the environment that prepared this repository.
+Vision and merge evaluation scripts live in `eval/`. `node eval/render-fixtures.mjs` renders the 30 snippet screenshots in a local browser. `node eval/run-extraction.mjs` scores them through `POST /api/extract` when the companion and Qwen are running. `node eval/run-merge.mjs` scores deterministic merges. `node eval/run-merge-ai.mjs` sends ambiguous merges to Qwen. None of these scripts invent numbers when the model or the screenshots are missing.
 
 ## Troubleshooting
 

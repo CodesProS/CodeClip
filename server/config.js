@@ -20,6 +20,14 @@ export function loadEnvFile(file = ".env") {
   }
 }
 
+export function publicBase(env = process.env) {
+  let raw = String(env.CODECLIP_BASE || "/CodeClip/").trim();
+  if (!raw.startsWith("/")) raw = `/${raw}`;
+  if (!raw.endsWith("/")) raw = `${raw}/`;
+  if (!/^\/(?:[A-Za-z0-9._-]+\/)?$/.test(raw)) return "/CodeClip/";
+  return raw;
+}
+
 function exactOrigin(value) {
   try {
     const url = new URL(value);
@@ -60,8 +68,9 @@ export function loadConfig(env = process.env) {
     timeoutMs: bounded(env.INFERENCE_TIMEOUT_MS, 90_000, 5_000, 180_000),
     maxQueue: 2,
     temperature: 0.1,
-    numCtx: 8192,
+    numCtx: bounded(env.OLLAMA_NUM_CTX, 4096, 2048, 8192),
     numPredict: 4096,
+    publicBase: publicBase(env),
     keepAlive: env.OLLAMA_KEEP_ALIVE || "30m",
   };
 }

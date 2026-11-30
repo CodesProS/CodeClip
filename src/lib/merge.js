@@ -195,6 +195,20 @@ function materialize(existing, incoming, traced) {
   return output.join("\n");
 }
 
+function boundaryRepeatsExisting(existingLines, original, merged) {
+  const base = original.replace(/\n+$/, "");
+  if (!merged.startsWith(base)) return false;
+  let extra = merged.slice(base.length);
+  if (extra.startsWith("\n")) extra = extra.slice(1);
+  const lines = extra.split("\n");
+  const start = lines.findIndex((line) => line.trim());
+  if (start < 0) return false;
+  let end = lines.length;
+  while (end > start && !lines[end - 1].trim()) end -= 1;
+  const block = lines.slice(start, end);
+  return countCopies(existingLines, block) > 0;
+}
+
 function overlaps(left, right) {
   const length = Math.min(left.end, right.end) - Math.max(left.start, right.start);
   const shorter = Math.max(1, Math.min(left.end - left.start, right.end - right.start));
@@ -283,15 +297,27 @@ export function planMerge(existing, incoming) {
       regions: [],
     };
   }
-  if (legacy.overlap > 0 && legacy.unchanged) {
+  if (legacy.overlap > 0 && (legacy.unchanged || legacy.code === original)) {
     return {
       ...base,
       strategy: "trailing-subset",
-      code: legacy.code,
+      code: original,
       unchanged: true,
       ambiguous: false,
       explanation: "The capture is already at the end of the file.",
       regions: [],
+    };
+  }
+  if (legacy.overlap > 0 && boundaryRepeatsExisting(existingLines, original, legacy.code)) {
+    return {
+      ...base,
+      strategy: "ambiguous",
+      code: original,
+      unchanged: true,
+      ambiguous: true,
+      explanation:
+        "The lines after the overlap already appear in the file, so they were not copied again. Edit the preview or ask for an AI suggestion.",
+      regions: hintRegions(existingLines, incomingLines),
     };
   }
   if (legacy.overlap > 0) {

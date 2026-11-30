@@ -31,6 +31,23 @@ test("editing first keeps second", () => {
   assert.equal(result.code.match(/def first/g).length, 1);
 });
 
+test("a reordered capture is not appended as a second copy", () => {
+  const current = "function a() {\n  return 1;\n}\n\nfunction b() {\n  return 2;\n}\n";
+  const incoming = "function b() {\n  return 2;\n}\n\nfunction a() {\n  return 1;\n}\n";
+  const result = planMerge(current, incoming);
+  assert.equal(result.ambiguous, true);
+  assert.equal(result.code, current);
+  assert.equal(result.code.match(/function a\(/g).length, 1);
+});
+
+test("a trailing subset with a final newline is not reported as a new append", () => {
+  const current = "one();\ntwo();\n";
+  const result = planMerge(current, "two();\n");
+  assert.equal(result.strategy, "trailing-subset");
+  assert.equal(result.code, current);
+  assert.equal(result.unchanged, true);
+});
+
 test("a fragment that matches several sections is not chosen arbitrarily", () => {
   const current = "def a():\n    return 1\n\ndef b():\n    return 1\n\ndef c():\n    return 2\n";
   const result = planMerge(current, "    return 1\n");

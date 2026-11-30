@@ -28,15 +28,18 @@ function pngSize(buffer) {
 
 function jpegSize(buffer) {
   let offset = 2;
-  while (offset + 8 < buffer.length) {
+  while (offset + 3 < buffer.length) {
     if (buffer[offset] !== 0xff) return null;
-    while (buffer[offset] === 0xff) offset += 1;
+    while (offset < buffer.length && buffer[offset] === 0xff) offset += 1;
+    if (offset >= buffer.length) return null;
     const marker = buffer[offset];
     offset += 1;
     if (marker === 0xd8 || marker === 0xd9) continue;
     if (marker === 0xda) return null;
     if (offset + 1 >= buffer.length) return null;
     const length = buffer.readUInt16BE(offset);
+    // A segment length includes its own two bytes. Zero or one would never advance.
+    if (length < 2 || offset + length > buffer.length) return null;
     const startOfFrame =
       marker >= 0xc0 &&
       marker <= 0xcf &&
@@ -44,7 +47,7 @@ function jpegSize(buffer) {
       marker !== 0xc8 &&
       marker !== 0xcc;
     if (startOfFrame) {
-      if (offset + 7 >= buffer.length) return null;
+      if (length < 7) return null;
       return {
         height: buffer.readUInt16BE(offset + 3),
         width: buffer.readUInt16BE(offset + 5),

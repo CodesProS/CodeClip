@@ -183,6 +183,7 @@ sendButton.addEventListener("click", async () => {
   await chrome.storage.local.set({
     codeclipUrl: address.origin + address.pathname,
     origins: [address.origin],
+    paths: [address.pathname],
   });
   if (address.hostname.endsWith(".github.io") || address.hostname === "github.io") {
     const granted = await chrome.permissions.request({

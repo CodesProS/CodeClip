@@ -13,7 +13,7 @@ This unpacked Chrome extension sends a visible webpage, or the visible frame of 
 7. Capture the visible page. On YouTube the extension crops to the video when it can see the player; otherwise drag a rectangle around the code.
 8. Choose Send to CodeClip. Review and extract the code in CodeClip. Nothing is saved until you accept it there.
 
-The extension asks for `activeTab`, `scripting`, `storage`, and `tabs`. It can read loopback CodeClip pages. A GitHub Pages origin needs an extra permission the first time you send to `https://<user>.github.io`. It does not request access to every website.
+The extension asks for `activeTab`, `scripting`, `storage`, and `tabs`. It can read loopback CodeClip pages. A GitHub Pages origin needs an extra permission the first time you send to `https://<user>.github.io`. It does not request access to every website. If several CodeClip tabs are open, it tries each one and uses the first tab that has a project ready. Paste a Pages address whose path is not `/CodeClip/` into the extension and it will accept that path too.
 
 Captures stay in `chrome.storage.session` for at most two minutes and are deleted after a successful send, a cancel, or expiry. Browser settings pages and other extension pages are rejected. Fullscreen or protected players may block the screenshot; leave fullscreen and crop manually if the video region is not detected.
 

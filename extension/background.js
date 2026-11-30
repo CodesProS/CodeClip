@@ -1,22 +1,26 @@
 import {
   PENDING_KEY,
-  isApprovedPage,
+  approvedTargets,
   pendingRecord,
   readPending,
 } from "./protocol.js";
 
-async function origins() {
-  const stored = await chrome.storage.local.get("origins");
+async function transferSettings() {
+  const stored = await chrome.storage.local.get(["origins", "paths"]);
   const extra = Array.isArray(stored.origins) ? stored.origins : [];
-  return [
-    ...new Set([
-      "http://127.0.0.1:5173",
-      "http://localhost:5173",
-      "http://127.0.0.1:8787",
-      "http://localhost:8787",
-      ...extra,
-    ]),
-  ];
+  const paths = Array.isArray(stored.paths) ? stored.paths : [];
+  return {
+    origins: [
+      ...new Set([
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+        "http://127.0.0.1:8787",
+        "http://localhost:8787",
+        ...extra,
+      ]),
+    ],
+    paths,
+  };
 }
 
 async function ensurePagesScript() {
@@ -44,32 +48,33 @@ async function deliver() {
     await chrome.storage.session.remove(PENDING_KEY);
     return { ok: false, reason: "The capture expired. Capture the page again." };
   }
-  const allowed = await origins();
+  const { origins, paths } = await transferSettings();
   const tabs = await chrome.tabs.query({});
-  const target = tabs.find((tab) => tab.id && isApprovedPage(tab.url || "", allowed));
-  if (!target) {
+  const targets = approvedTargets(tabs, origins, paths);
+  if (!targets.length) {
     return {
       ok: false,
       reason: "Open CodeClip and a project first, then send the capture again.",
     };
   }
-  try {
-    const response = await chrome.tabs.sendMessage(target.id, {
-      type: "codeclip-deliver",
-      payload,
-    });
-    if (!response?.ok) {
-      return { ok: false, reason: response?.reason || "CodeClip did not accept the capture." };
+  let reason = "CodeClip did not accept the capture.";
+  for (const target of targets) {
+    try {
+      const response = await chrome.tabs.sendMessage(target.id, {
+        type: "codeclip-deliver",
+        payload,
+      });
+      if (response?.ok) {
+        await chrome.storage.session.remove(PENDING_KEY);
+        await chrome.tabs.update(target.id, { active: true });
+        return { ok: true };
+      }
+      reason = response?.reason || reason;
+    } catch {
+      reason = "CodeClip is open, but the page was not ready. Reload it and try again.";
     }
-    await chrome.storage.session.remove(PENDING_KEY);
-    await chrome.tabs.update(target.id, { active: true });
-    return { ok: true };
-  } catch {
-    return {
-      ok: false,
-      reason: "CodeClip is open, but the page was not ready. Reload it and try again.",
-    };
   }
+  return { ok: false, reason };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -98,3 +103,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 ensurePagesScript().catch(() => {});
+chrome.storage.session.get(PENDING_KEY).then((stored) => {
+  if (!readPending(stored[PENDING_KEY])) chrome.storage.session.remove(PENDING_KEY);
+}).catch(() => {});

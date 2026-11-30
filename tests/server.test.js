@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { deflateSync, crc32 } from "node:zlib";
 import { createServer, request as httpRequest } from "node:http";
 import { createApp } from "../server/app.js";
+import { publicBase } from "../server/config.js";
+import { ApiError } from "../server/errors.js";
+import { inspectImage } from "../server/services/image.js";
 import { createGeminiProvider } from "../server/services/providers/gemini.js";
 
 function chunk(type, data) {
@@ -108,6 +111,30 @@ async function post(base, path, body, headers = {}) {
   });
   return { status: response.status, body: await response.json() };
 }
+
+test("the public base stays /CodeClip/ unless one safe path segment is set", () => {
+  assert.equal(publicBase({}), "/CodeClip/");
+  assert.equal(publicBase({ CODECLIP_BASE: "/Notes/" }), "/Notes/");
+  assert.equal(publicBase({ CODECLIP_BASE: "Notes" }), "/Notes/");
+  assert.equal(publicBase({ CODECLIP_BASE: "https://evil.example/" }), "/CodeClip/");
+  assert.equal(publicBase({ CODECLIP_BASE: "/a/b/" }), "/CodeClip/");
+  assert.equal(publicBase({ CODECLIP_BASE: "/*/" }), "/CodeClip/");
+});
+
+test("a jpeg segment with a zero length is rejected instead of looping", () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x00, 0xff, 0xd9]);
+  const started = Date.now();
+  assert.throws(
+    () =>
+      inspectImage(jpeg, "image/jpeg", {
+        maxImageBytes: 1000,
+        maxDimension: 100,
+        maxPixels: 1000,
+      }),
+    (error) => error instanceof ApiError && error.code === "invalid_image",
+  );
+  assert.equal(Date.now() - started < 1000, true);
+});
 
 test("health reports express without treating that as working inference", async () => {
   const { app, ollama } = appWith();
@@ -445,6 +472,68 @@ test("a full queue is rejected as busy", async () => {
     await Promise.all([first, second, third]);
   } finally {
     release();
+    await server.close();
+  }
+});
+
+test("closing the client aborts the model request and frees the queue", async () => {
+  const { app, ollama } = appWith();
+  let seen;
+  const started = new Promise((resolve) => {
+    ollama.generate = ({ signal }) =>
+      new Promise((resolveGenerate, reject) => {
+        seen = signal;
+        resolve();
+        const fail = () => {
+          const error = new Error("aborted");
+          error.name = "AbortError";
+          reject(error);
+        };
+        if (signal?.aborted) {
+          fail();
+          return;
+        }
+        signal?.addEventListener("abort", fail, { once: true });
+        setTimeout(() => {
+          if (!signal?.aborted) {
+            resolveGenerate({
+              content: JSON.stringify(sample),
+              model: "qwen3-vl:4b-instruct",
+              doneReason: "stop",
+            });
+          }
+        }, 4000);
+      });
+  });
+  const server = await listen(app);
+  const controller = new AbortController();
+  const pending = fetch(`${server.url}/api/extract`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      image: png(2, 2).toString("base64"),
+      mimeType: "image/png",
+    }),
+    signal: controller.signal,
+  });
+  try {
+    await started;
+    controller.abort();
+    await pending.catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(seen.aborted, true);
+    ollama.generate = async () => ({
+      content: JSON.stringify(sample),
+      model: "qwen3-vl:4b-instruct",
+      doneReason: "stop",
+    });
+    const next = await post(server.url, "/api/extract", {
+      image: png(2, 2).toString("base64"),
+      mimeType: "image/png",
+    });
+    assert.equal(next.status, 200);
+  } finally {
+    controller.abort();
     await server.close();
   }
 });

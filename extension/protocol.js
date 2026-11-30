@@ -1,7 +1,18 @@
-const APPROVED_PATH = /^\/(?:CodeClip\/?)?$/;
 const SENSITIVE = /token|key|auth|password|secret|session|sig|credential|code/i;
 
-export function isApprovedPage(url, allowedOrigins) {
+export function normalizePath(pathname) {
+  let path = String(pathname || "/");
+  try {
+    path = new URL(path, "http://local").pathname;
+  } catch {
+    path = "/";
+  }
+  if (path.length > 1) path = path.replace(/\/+$/, "");
+  path = path.replace(/\/index\.html$/, "");
+  return path || "/";
+}
+
+export function isApprovedPage(url, allowedOrigins, extraPaths = []) {
   let parsed;
   try {
     parsed = new URL(url);
@@ -9,7 +20,18 @@ export function isApprovedPage(url, allowedOrigins) {
     return false;
   }
   if (!allowedOrigins.includes(parsed.origin)) return false;
-  return APPROVED_PATH.test(parsed.pathname);
+  const path = normalizePath(parsed.pathname);
+  if (path === "/" || path === "/CodeClip") return true;
+  return extraPaths.some((item) => normalizePath(item) === path);
+}
+
+export function approvedTargets(tabs, allowedOrigins, extraPaths = []) {
+  return (tabs || []).filter(
+    (tab) =>
+      tab &&
+      Number.isInteger(tab.id) &&
+      isApprovedPage(tab.url || "", allowedOrigins, extraPaths),
+  );
 }
 
 export function isCapturablePage(url) {

@@ -14,6 +14,25 @@ function text(value, limit) {
   return typeof value === "string" ? value.slice(0, limit) : "";
 }
 
+function staticMount(base) {
+  const trimmed = String(base || "/CodeClip/").replace(/\/$/, "");
+  return trimmed || "/";
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function bindCancel(req, res) {
+  const controller = new AbortController();
+  const cancel = () => {
+    if (!res.writableEnded) controller.abort();
+  };
+  res.on("close", cancel);
+  req.on("aborted", cancel);
+  return controller;
+}
+
 export function createApp(options = {}) {
   const config = options.config || loadConfig();
   const pairingToken = options.pairingToken || randomBytes(32).toString("hex");
@@ -65,10 +84,7 @@ export function createApp(options = {}) {
   });
 
   app.post("/api/extract", async (req, res, next) => {
-    const controller = new AbortController();
-    res.on("close", () => {
-      if (!res.writableEnded) controller.abort();
-    });
+    const controller = bindCancel(req, res);
     try {
       const body = req.body || {};
       if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -99,10 +115,7 @@ export function createApp(options = {}) {
   });
 
   app.post("/api/merge", async (req, res, next) => {
-    const controller = new AbortController();
-    res.on("close", () => {
-      if (!res.writableEnded) controller.abort();
-    });
+    const controller = bindCancel(req, res);
     try {
       const body = req.body || {};
       if (typeof body.existingCode !== "string" || typeof body.incomingCode !== "string") {
@@ -131,8 +144,13 @@ export function createApp(options = {}) {
 
   if (options.staticRoot) {
     const root = options.staticRoot;
-    app.use("/CodeClip", express.static(root, { index: false, fallthrough: true }));
-    app.get(/^\/CodeClip(?:\/.*)?$/, (_req, res, next) => {
+    const mount = staticMount(config.publicBase);
+    const pattern =
+      mount === "/"
+        ? /^\/.*$/
+        : new RegExp(`^${escapeRegExp(mount)}(?:\\/.*)?$`);
+    app.use(mount, express.static(root, { index: false, fallthrough: true }));
+    app.get(pattern, (_req, res, next) => {
       res.sendFile(path.join(root, "index.html"), (error) => {
         if (error) {
           next(
