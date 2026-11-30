@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import CapturePanel from "./CapturePanel";
 import EditorPanel from "./EditorPanel";
-import FileActionsMenu from "./FileActionsMenu";
+import ActionsMenu from "./ActionsMenu";
 import ReviewDialog from "./ReviewDialog";
 import Dialog from "./Dialog";
 import {
@@ -193,10 +193,22 @@ export default function Workspace({
                   <span className="file-icon">{EXTENSIONS[item.language]}</span>
                   <span>{item.name}</span>
                 </button>
-                <FileActionsMenu
-                  name={item.name}
-                  onRename={() => openFileDialog("rename", item)}
-                  onDelete={() => openFileDialog("delete", item)}
+                <ActionsMenu
+                  label={`More actions for ${item.name}`}
+                  className="file-more"
+                  actions={[
+                    {
+                      label: "Rename",
+                      icon: "rename",
+                      onSelect: () => openFileDialog("rename", item),
+                    },
+                    {
+                      label: "Delete",
+                      icon: "delete",
+                      danger: true,
+                      onSelect: () => openFileDialog("delete", item),
+                    },
+                  ]}
                 />
               </div>
             ))}

@@ -311,6 +311,7 @@ function ProjectsApp({ session, onLogout, bridge }) {
       ) : (
         <Dashboard
           projects={projects}
+          userName={session.name}
           onCreate={() => setDialog({ type: "project" })}
           onEdit={(item) => setDialog({ type: "project", project: item })}
           onDuplicate={duplicate}
