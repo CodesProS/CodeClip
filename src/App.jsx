@@ -34,8 +34,10 @@ function currentProjectId() {
 export default function App() {
   const [session, setSession] = useState(loadSession);
   const bridge = useRef({
+    phase: "logged-out",
     ready: false,
     reason: "Log in and open a project before importing.",
+    lastId: "",
     onCapture() {},
   });
 
@@ -67,8 +69,10 @@ export default function App() {
       onLogout={() => {
         clearInferenceSession();
         bridge.current = {
+          phase: "logged-out",
           ready: false,
           reason: "Log in and open a project before importing.",
+          lastId: "",
           onCapture() {},
         };
         logout();
@@ -120,9 +124,16 @@ function ProjectsApp({ session, onLogout, bridge }) {
   useEffect(() => () => clearTimeout(toastTimer.current), []);
   useEffect(() => {
     bridge.current = {
+      phase: project ? "ready" : "no-project",
       ready: Boolean(project),
       reason: project ? "" : "Open a project before importing a capture.",
-      onCapture: (payload) => setIncoming({ ...payload, token: crypto.randomUUID() }),
+      lastId: bridge.current.lastId || "",
+      onCapture: (payload) => {
+        if (payload?.id && payload.id === bridge.current.lastId) return false;
+        if (payload?.id) bridge.current.lastId = payload.id;
+        setIncoming({ ...payload, token: crypto.randomUUID() });
+        return true;
+      },
     };
   }, [bridge, project]);
 

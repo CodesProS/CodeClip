@@ -30,6 +30,12 @@ function videoId(value) {
   }
 }
 
+export function filenameHintForCapture(reference) {
+  const value = typeof reference === "string" ? reference.trim() : "";
+  if (!value || /^https?:\/\//i.test(value)) return "";
+  return value.slice(0, 120);
+}
+
 export function describeCaptureSource({ pageUrl = "", currentTime = null, isYouTube = false } = {}) {
   const id = videoId(pageUrl);
   const seconds =

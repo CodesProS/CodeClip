@@ -84,9 +84,9 @@ npm.cmd run build
 npm.cmd start
 ```
 
-`scripts\start-codeclip.ps1` runs those three commands after it checks Node, an already running Ollama service, and `qwen3-vl:4b-instruct`. It does not download Ollama or a model that is already installed. If Ollama is stopped, the script starts `ollama serve` only when port 11434 is closed.
+`scripts\start-codeclip.cmd` runs those checks without changing PowerShell's execution policy. `scripts\start-codeclip.ps1` is the same script if your policy already allows it. Neither file downloads Ollama or a model. If CodeClip is already answering on port 8787, the launcher opens the app and leaves that process running. If Ollama is stopped, the script starts `ollama serve` only when port 11434 is closed.
 
-Open `http://127.0.0.1:8787/CodeClip/`. This serves the same production build as GitHub Pages, plus the API on the same origin. The app listens only on loopback. The local model uses a 4096-token context unless `OLLAMA_NUM_CTX` sets a value from 2048 to 8192.
+Open `http://127.0.0.1:8787/CodeClip/`. `http://127.0.0.1:8787/` redirects there. This serves the same production build as GitHub Pages, plus the API on the same origin. The app listens only on loopback. The local model uses a 4096-token context unless `OLLAMA_NUM_CTX` sets a value from 2048 to 8192.
 
 ## Extraction
 

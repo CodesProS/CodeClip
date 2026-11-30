@@ -145,6 +145,12 @@ export function createApp(options = {}) {
   if (options.staticRoot) {
     const root = options.staticRoot;
     const mount = staticMount(config.publicBase);
+    const destination = config.publicBase || "/CodeClip/";
+    if (destination !== "/") {
+      app.get("/", (_req, res) => {
+        res.redirect(302, destination);
+      });
+    }
     const pattern =
       mount === "/"
         ? /^\/.*$/

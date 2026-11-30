@@ -14,6 +14,7 @@ export function acceptDelivery(payload) {
     isYouTube: payload.sourceType === "youtube",
   });
   return {
+    id: typeof payload.id === "string" ? payload.id.slice(0, 80) : "",
     image,
     mimeType,
     filename: typeof payload.filename === "string" ? payload.filename.slice(0, 120) : "capture.png",
@@ -28,13 +29,18 @@ export function installExtensionBridge({ getStatus, onCapture }) {
     const data = event.data;
     if (!data || data.source !== "codeclip-extension") return;
     if (data.type === "ping") {
-      const status = getStatus() || { ready: false, reason: "Open a project first." };
+      const status = getStatus() || {
+        ready: false,
+        phase: "react-missing",
+        reason: "Open a project first.",
+      };
       window.postMessage(
         {
           source: "codeclip-page",
           type: "ready",
           requestId: data.requestId,
           ready: Boolean(status.ready),
+          phase: status.phase || (status.ready ? "ready" : "no-project"),
           reason: status.reason || "",
         },
         window.location.origin,
@@ -55,22 +61,37 @@ export function installExtensionBridge({ getStatus, onCapture }) {
       );
       return;
     }
-    const status = getStatus() || { ready: false };
+    const status = getStatus() || { ready: false, phase: "no-project" };
     if (!status.ready) {
       window.postMessage(
         {
           source: "codeclip-page",
           type: "rejected",
           requestId: data.requestId,
+          phase: status.phase || "no-project",
           reason: status.reason || "Open a project before importing.",
         },
         window.location.origin,
       );
       return;
     }
-    onCapture(delivery);
+    try {
+      onCapture(delivery);
+    } catch {
+      window.postMessage(
+        {
+          source: "codeclip-page",
+          type: "rejected",
+          requestId: data.requestId,
+          phase: "rejected",
+          reason: "CodeClip could not accept that capture.",
+        },
+        window.location.origin,
+      );
+      return;
+    }
     window.postMessage(
-      { source: "codeclip-page", type: "accepted", requestId: data.requestId },
+      { source: "codeclip-page", type: "accepted", phase: "accepted", requestId: data.requestId },
       window.location.origin,
     );
   }

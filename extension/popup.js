@@ -1,4 +1,10 @@
-import { isCapturablePage, sanitizePageUrl } from "./protocol.js";
+import {
+  DEFAULT_DESTINATION,
+  destinationUrl,
+  isCapturablePage,
+  isLegacyDevDefault,
+  sanitizePageUrl,
+} from "./protocol.js";
 
 const status = document.querySelector("#status");
 const preview = document.querySelector("#preview");
@@ -16,12 +22,30 @@ function setStatus(message, isError = false) {
   status.className = isError ? "hint error" : "hint";
 }
 
-async function loadOrigin() {
-  const stored = await chrome.storage.local.get("codeclipUrl");
-  if (typeof stored.codeclipUrl === "string" && stored.codeclipUrl) {
-    originInput.value = stored.codeclipUrl;
-  }
+function rememberAddress(value) {
+  originInput.value = value;
+  originInput.dataset.explicit = "";
 }
+
+async function loadOrigin() {
+  const stored = await chrome.storage.local.get(["codeclipUrl", "lastDestination"]);
+  const discovered = await chrome.runtime.sendMessage({ type: "codeclip-discover" }).catch(() => null);
+  if (discovered?.url && discovered.status !== "ambiguous" && discovered.status !== "manual") {
+    rememberAddress(destinationUrl(discovered.url) || DEFAULT_DESTINATION);
+    return;
+  }
+  const saved = stored.lastDestination || stored.codeclipUrl;
+  if (typeof saved === "string" && saved && !isLegacyDevDefault(saved)) {
+    rememberAddress(destinationUrl(saved) || DEFAULT_DESTINATION);
+  } else {
+    rememberAddress(DEFAULT_DESTINATION);
+  }
+  if (discovered?.status === "ambiguous") setStatus(discovered.reason, true);
+}
+
+originInput.addEventListener("input", () => {
+  originInput.dataset.explicit = "1";
+});
 
 function draw(image) {
   const maxWidth = 292;
@@ -169,19 +193,34 @@ async function blobToBase64(blob) {
 
 sendButton.addEventListener("click", async () => {
   if (!source) return;
+  sendButton.disabled = true;
+  const explicit = originInput.dataset.explicit === "1";
+  if (!explicit) {
+    const discovered = await chrome.runtime.sendMessage({ type: "codeclip-discover" }).catch(() => null);
+    if (discovered?.status === "ambiguous") {
+      setStatus(discovered.reason, true);
+      sendButton.disabled = false;
+      return;
+    }
+    if (discovered?.url && discovered.status !== "manual") {
+      rememberAddress(destinationUrl(discovered.url) || DEFAULT_DESTINATION);
+    }
+  }
   let address;
   try {
     address = new URL(originInput.value.trim());
   } catch {
-    setStatus("Enter the CodeClip address, such as http://127.0.0.1:5173/.", true);
+    setStatus("Enter the CodeClip address, such as http://127.0.0.1:8787/CodeClip/.", true);
+    sendButton.disabled = false;
     return;
   }
   if (!["http:", "https:"].includes(address.protocol)) {
     setStatus("CodeClip must be an http or https address.", true);
+    sendButton.disabled = false;
     return;
   }
   await chrome.storage.local.set({
-    codeclipUrl: address.origin + address.pathname,
+    codeclipUrl: destinationUrl(address.href) || DEFAULT_DESTINATION,
     origins: [address.origin],
     paths: [address.pathname],
   });
@@ -191,6 +230,7 @@ sendButton.addEventListener("click", async () => {
     });
     if (!granted) {
       setStatus("Allow CodeClip on github.io, or open the local app instead.", true);
+      sendButton.disabled = false;
       return;
     }
   }
@@ -217,15 +257,29 @@ sendButton.addEventListener("click", async () => {
   });
   if (!saved?.ok) {
     setStatus(saved?.reason || "The capture could not be prepared.", true);
+    sendButton.disabled = false;
     return;
   }
-  const delivered = await chrome.runtime.sendMessage({ type: "codeclip-deliver" });
+  const delivered = await chrome.runtime.sendMessage({
+    type: "codeclip-deliver",
+    selectedUrl: address.href,
+  });
   if (!delivered?.ok) {
+    if (delivered?.code === "expired") {
+      source = null;
+      preview.hidden = true;
+      cropHint.hidden = true;
+      sendButton.disabled = true;
+    } else {
+      sendButton.disabled = false;
+    }
     setStatus(delivered?.reason || "CodeClip did not receive the capture.", true);
     return;
   }
+  source = null;
+  preview.hidden = true;
+  cropHint.hidden = true;
   setStatus("Sent to CodeClip. Extract the code from the screenshot tab.");
-  sendButton.disabled = true;
 });
 
 cancelButton.addEventListener("click", async () => {

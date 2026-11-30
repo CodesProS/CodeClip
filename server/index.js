@@ -21,7 +21,7 @@ const app = createApp({
   staticRoot: serveStatic ? path.join(root, "dist") : "",
 });
 
-app.listen(config.port, config.host, () => {
+const server = app.listen(config.port, config.host, () => {
   console.log(`CodeClip companion listening on http://${config.host}:${config.port}`);
   console.log(`Pairing token for a public-site connection: ${token}`);
   console.log(`Ollama model: ${config.ollamaModel}`);
@@ -30,5 +30,15 @@ app.listen(config.port, config.host, () => {
       ? "Optional cloud fallback is configured."
       : "Optional cloud fallback is off.",
   );
-  if (serveStatic) console.log("Serving the production app at /CodeClip/");
+  if (serveStatic) console.log(`Serving the production app at http://${config.host}:${config.port}${config.publicBase}`);
+});
+server.on("error", (error) => {
+  if (error?.code === "EADDRINUSE") {
+    console.error(
+      `Port ${config.port} is already in use on ${config.host}. If CodeClip is already open, use http://127.0.0.1:${config.port}${config.publicBase} This process did not stop the other server.`,
+    );
+    process.exit(1);
+  }
+  console.error(error?.message || "The companion could not start.");
+  process.exit(1);
 });

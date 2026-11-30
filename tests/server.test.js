@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { deflateSync, crc32 } from "node:zlib";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { createServer, request as httpRequest } from "node:http";
 import { createApp } from "../server/app.js";
 import { publicBase } from "../server/config.js";
@@ -119,6 +122,29 @@ test("the public base stays /CodeClip/ unless one safe path segment is set", () 
   assert.equal(publicBase({ CODECLIP_BASE: "https://evil.example/" }), "/CodeClip/");
   assert.equal(publicBase({ CODECLIP_BASE: "/a/b/" }), "/CodeClip/");
   assert.equal(publicBase({ CODECLIP_BASE: "/*/" }), "/CodeClip/");
+});
+
+test("the local production root redirects to /CodeClip/", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "codeclip-static-"));
+  writeFileSync(path.join(root, "index.html"), "<!doctype html><title>CodeClip</title>");
+  const { app } = appWith({
+    app: { staticRoot: root },
+    config: { publicBase: "/CodeClip/" },
+  });
+  const server = await listen(app);
+  try {
+    const rootResponse = await fetch(`${server.url}/`, { redirect: "manual" });
+    assert.equal(rootResponse.status, 302);
+    assert.equal(rootResponse.headers.get("location"), "/CodeClip/");
+    const page = await fetch(`${server.url}/CodeClip/`);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /CodeClip/);
+    const health = await fetch(`${server.url}/api/health`);
+    assert.equal(health.status, 200);
+  } finally {
+    await server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("a jpeg segment with a zero length is rejected instead of looping", () => {

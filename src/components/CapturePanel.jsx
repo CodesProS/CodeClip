@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { EXTENSIONS, extractDemo, formatDate, SAMPLES } from "../lib/project";
 import { apiRequest, connectionLabel, fileToBase64 } from "../lib/api";
+import { filenameHintForCapture } from "../lib/sourceUrl";
 
 function bytesFromBase64(value) {
   const binary = atob(value);
@@ -191,7 +192,7 @@ export default function CapturePanel({
           mimeType: file.type,
           filename: file.name,
           languageHint: project.language,
-          filenameHint: imageMeta?.reference || "",
+          filenameHint: filenameHintForCapture(imageMeta?.reference),
           existingNames: project.files.map((item) => item.name),
           provider: consent ? "cloud" : "local",
           cloudConsent: consent,

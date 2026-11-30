@@ -17,6 +17,28 @@ if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
   Fail "npm.cmd was not found. Install Node.js, then run this script again."
 }
 
+function CodeClipState {
+  try {
+    $health = Invoke-RestMethod -Uri "http://127.0.0.1:8787/api/health" -TimeoutSec 3
+    if ($health.express -eq $true) { return "running" }
+    return "occupied"
+  } catch {
+    if ($_.Exception.Response) { return "occupied" }
+    return "down"
+  }
+}
+
+$AppUrl = "http://127.0.0.1:8787/CodeClip/"
+$Existing = CodeClipState
+if ($Existing -eq "running") {
+  Write-Host "CodeClip is already running. Opening $AppUrl"
+  Start-Process $AppUrl
+  exit 0
+}
+if ($Existing -eq "occupied") {
+  Fail "Port 8787 is in use, but it is not answering as CodeClip. This script did not stop that process."
+}
+
 $OllamaUp = $false
 try {
   $tags = Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 5
@@ -58,7 +80,20 @@ Write-Host "Building the production app..."
 & npm.cmd run build
 if ($LASTEXITCODE -ne 0) { Fail "npm.cmd run build failed." }
 
-Write-Host "Starting the loopback companion and the production app at http://127.0.0.1:8787/CodeClip/"
+Write-Host "Starting the loopback companion and the production app at $AppUrl"
 Write-Host "Cloud fallback stays off unless .env enables it. Do not publish ports 8787 or 11434."
-& npm.cmd start
-exit $LASTEXITCODE
+Start-Process -FilePath "cmd.exe" -ArgumentList "/k","npm.cmd start" -WorkingDirectory $Root
+$deadline = (Get-Date).AddSeconds(30)
+$ready = $false
+while ((Get-Date) -lt $deadline) {
+  Start-Sleep -Seconds 1
+  if ((CodeClipState) -eq "running") {
+    $ready = $true
+    break
+  }
+}
+if (-not $ready) {
+  Fail "CodeClip did not answer at $AppUrl. The companion window was left open if it started. No other process was stopped."
+}
+Start-Process $AppUrl
+Write-Host "Opened $AppUrl"

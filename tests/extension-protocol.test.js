@@ -9,7 +9,7 @@ import {
   readPending,
   sanitizePageUrl,
 } from "../extension/protocol.js";
-import { describeCaptureSource, sanitizePageUrl as sanitizeAppUrl } from "../src/lib/sourceUrl.js";
+import { describeCaptureSource, filenameHintForCapture, sanitizePageUrl as sanitizeAppUrl } from "../src/lib/sourceUrl.js";
 import { validateCompanionBase } from "../src/lib/api.js";
 
 const origins = ["http://127.0.0.1:5173", "https://ada.github.io"];
@@ -51,7 +51,9 @@ test("capture messages drop secrets and reject oversized payloads", () => {
   assert.equal(captureMessage({ image: "x".repeat(12_000_001), mimeType: "image/png" }), null);
   const record = pendingRecord({ image: "abc", mimeType: "image/png", pageUrl: "https://example.com" }, 1_000);
   assert.equal(readPending(record, 1_000 + 60_000)?.image, "abc");
-  assert.equal(readPending(record, 1_000 + 130_000), null);
+  assert.equal(readPending(record, 1_000 + 130_000)?.image, "abc");
+  assert.equal(readPending(record, 1_000 + 10 * 60 * 1000 - 1)?.image, "abc");
+  assert.equal(readPending(record, 1_000 + 10 * 60 * 1000 + 1), null);
 });
 
 test("youtube metadata keeps an observed timestamp and does not invent one", () => {
@@ -62,6 +64,8 @@ test("youtube metadata keeps an observed timestamp and does not invent one", () 
   });
   assert.equal(timed.sourceType, "youtube");
   assert.equal(timed.reference, "https://www.youtube.com/watch?v=abcdefghijk&t=42s");
+  assert.equal(filenameHintForCapture(timed.reference), "");
+  assert.equal(filenameHintForCapture("capture.png"), "capture.png");
   const untimed = describeCaptureSource({
     pageUrl: "https://youtu.be/abcdefghijk",
     currentTime: null,
