@@ -1,6 +1,13 @@
 (function installCodeClipContent() {
-  if (globalThis.__codeclipContentInstalled) return;
-  globalThis.__codeclipContentInstalled = true;
+  function approvedHere() {
+    const path = (location.pathname || "/")
+      .replace(/\/index\.html$/, "")
+      .replace(/\/+$/, "") || "/";
+    const host = location.hostname;
+    if (host === "codespros.github.io" || host === "nihalcode.github.io") return path === "/CodeClip";
+    if (location.port === "5173") return path === "/" || path === "/CodeClip";
+    return path === "/CodeClip";
+  }
 
   function postToPage(requestId, payload) {
     window.postMessage(
@@ -29,8 +36,25 @@
     });
   }
 
-  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (sender.id !== chrome.runtime.id) return undefined;
+  let runtime;
+  try {
+    runtime = chrome.runtime;
+    if (!runtime?.id) return;
+  } catch {
+    return;
+  }
+
+  if (globalThis.__codeclipContentListener) {
+    try {
+      runtime.onMessage.removeListener(globalThis.__codeclipContentListener);
+    } catch {
+      /* The previous listener belonged to an invalidated extension context. */
+    }
+  }
+
+  const listener = (message, sender, sendResponse) => {
+    if (sender.id !== runtime.id) return undefined;
+    if (!approvedHere()) return undefined;
     if (message?.type === "codeclip-ping") {
       askPage("ping").then((data) => {
         if (!data) {
@@ -38,7 +62,7 @@
             ok: false,
             phase: "react-missing",
             ready: false,
-            reason: "CodeClip is open, but the app has not finished loading. Reload the tab and try again.",
+            reason: "CodeClip is open, but the app has not finished loading. The capture is still here. Reload the tab and send again.",
           });
           return;
         }
@@ -57,7 +81,7 @@
         sendResponse({
           ok: false,
           phase: "react-missing",
-          reason: "CodeClip did not answer. Reload the tab and try again.",
+          reason: "CodeClip did not answer. The capture is still here. Reload the tab and send again.",
         });
         return;
       }
@@ -66,10 +90,13 @@
         sendResponse({
           ok: false,
           phase: data.phase || "rejected",
-          reason: data.reason || "CodeClip rejected the capture.",
+          reason: data.reason || "CodeClip rejected the capture. The capture is still here.",
         });
       }
     });
     return true;
-  });
+  };
+
+  globalThis.__codeclipContentListener = listener;
+  runtime.onMessage.addListener(listener);
 })();

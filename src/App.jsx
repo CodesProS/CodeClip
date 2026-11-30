@@ -481,7 +481,8 @@ function ProjectsApp({ session, onLogout, bridge }) {
               </li>
               <li>
                 Try a preset sample, extract a screenshot with the local Qwen
-                model, transcribe one manually, or save a YouTube reference.
+                model or a cloud model after you allow cloud processing,
+                transcribe one manually, or save a YouTube reference.
               </li>
               <li>
                 Review the code, language, and filename. You can change any of
@@ -489,8 +490,8 @@ function ProjectsApp({ session, onLogout, bridge }) {
               </li>
               <li>
                 Save a new file, or update an existing file after checking the
-                proposed changes. Ambiguous merges can request a local AI
-                suggestion. Nothing is overwritten until you accept it.
+                proposed changes. Ambiguous merges can request a local or cloud
+                AI suggestion. Nothing is overwritten until you accept it.
               </li>
               <li>
                 Edit, copy, and download files, or download the whole project as
@@ -505,8 +506,9 @@ function ProjectsApp({ session, onLogout, bridge }) {
             </ol>
             <p className="hint">
               Screenshot extraction uses a local Ollama model
-              (qwen3-vl:4b-instruct) through the companion on 127.0.0.1. The
-              public site keeps working without it: samples, manual
+              (qwen3-vl:4b-instruct) through the companion on 127.0.0.1, or
+              hosted Gemini after you allow cloud processing in Settings. The
+              public site keeps working without the companion: samples, manual
               transcription, YouTube references, editing, and browser execution
               stay available. The Chrome extension can send a visible page or
               YouTube frame into the open project. Code is stored in this

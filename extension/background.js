@@ -2,7 +2,12 @@ import {
   PENDING_KEY,
   chooseTransferTarget,
   classifyPending,
+  destinationUrl,
   handshakePhase,
+  isLocalProductionPage,
+  isOfficialCodeClipUrl,
+  isPublicCodeClipUrl,
+  migrateDestination,
   originsForDiscovery,
   pagesPermissionPatterns,
   pendingRecord,
@@ -12,14 +17,45 @@ import {
 } from "./protocol.js";
 
 const BLOCKED_PHASES = new Set(["logged-out", "no-project", "document-loading", "tab-missing"]);
+const ATTACH_PATTERNS = [
+  "https://codespros.github.io/CodeClip/*",
+  "https://nihalcode.github.io/CodeClip/*",
+  "http://127.0.0.1:8787/CodeClip/*",
+  "http://localhost:8787/CodeClip/*",
+  "http://127.0.0.1:5173/*",
+  "http://localhost:5173/*",
+];
 
 async function storedSettings() {
-  const stored = await chrome.storage.local.get(["origins", "paths", "lastDestination", "codeclipUrl"]);
+  const stored = await chrome.storage.local.get([
+    "origins",
+    "paths",
+    "lastDestination",
+    "codeclipUrl",
+    "destinationChoice",
+  ]);
+  const migrated = migrateDestination(stored);
+  if (migrated.migrated) {
+    await chrome.storage.local.set({
+      codeclipUrl: migrated.url,
+      lastDestination: migrated.url,
+      destinationChoice: migrated.choice,
+    });
+  }
   return {
     origins: Array.isArray(stored.origins) ? stored.origins : [],
     paths: Array.isArray(stored.paths) ? stored.paths : [],
-    lastUrl: stored.lastDestination || stored.codeclipUrl || "",
+    lastUrl: migrated.url,
+    destinationChoice: migrated.choice,
   };
+}
+
+function hostPatternFor(url) {
+  const parsed = new URL(url);
+  if (parsed.origin === "https://codespros.github.io" || parsed.origin === "https://nihalcode.github.io") {
+    return `${parsed.origin}/CodeClip/*`;
+  }
+  return `${parsed.origin}/*`;
 }
 
 async function ensurePagesScript() {
@@ -50,40 +86,64 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function permissionDenied(message) {
+  return /cannot access contents|manifest must request permission|permission to access|host permission/i.test(
+    String(message || ""),
+  );
+}
+
+async function injectContentScript(tabId) {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["content.js"],
+      injectImmediately: true,
+    });
+    return { ok: true };
+  } catch (error) {
+    const injectMessage = error?.message || String(error);
+    if (permissionDenied(injectMessage)) {
+      return {
+        ok: false,
+        reason: "CodeClip needs permission for that site. Allow it, then send the same capture again.",
+        chromeError: "missing host permission",
+      };
+    }
+    return {
+      ok: false,
+      reason: `The capture helper could not start in that tab (${injectMessage}). The capture is still here.`,
+      chromeError: injectMessage,
+    };
+  }
+}
+
 async function sendToTab(tabId, message) {
-  let injected = false;
   let lastError = "";
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
     try {
       return await chrome.tabs.sendMessage(tabId, message);
     } catch (error) {
       lastError = error?.message || String(error);
-      const decision = transferFailure(lastError, injected);
+      const decision = transferFailure(lastError);
       if (decision.action !== "inject") {
         return { ok: false, phase: "content-script-missing", reason: decision.reason, chromeError: lastError };
       }
-      try {
-        await chrome.scripting.executeScript({
-          target: { tabId },
-          files: ["content.js"],
-        });
-      } catch (injectError) {
-        const injectMessage = injectError?.message || String(injectError);
+      const injected = await injectContentScript(tabId);
+      if (!injected.ok) {
         return {
           ok: false,
-          phase: "content-script-missing",
-          reason: `The capture helper could not start in that tab (${injectMessage}).`,
-          chromeError: injectMessage,
+          phase: injected.chromeError === "missing host permission" ? "permission-missing" : "content-script-missing",
+          reason: injected.reason,
+          chromeError: injected.chromeError,
         };
       }
-      injected = true;
-      await delay(200);
+      await delay(200 * (attempt + 1));
     }
   }
   return {
     ok: false,
     phase: "content-script-missing",
-    reason: `CodeClip is open, but the page was not ready (${lastError}). Reload the extension at chrome://extensions, then refresh the CodeClip tab.`,
+    reason: `The capture helper did not answer (${lastError}). The capture is still here. Refresh the CodeClip tab, then send again.`,
     chromeError: lastError,
   };
 }
@@ -93,8 +153,12 @@ async function probeTab(tab) {
     const state = handshakePhase({ tab, contentScript: false, ping: null });
     return { ...tab, ready: false, phase: state.phase, reason: state.reason };
   }
-  const ping = await sendToTab(tab.id, { type: "codeclip-ping" });
-  if (!ping || ping.phase === "content-script-missing" || ping.chromeError) {
+  let ping = await sendToTab(tab.id, { type: "codeclip-ping" });
+  for (let attempt = 0; attempt < 2 && ping?.phase === "react-missing"; attempt += 1) {
+    await delay(400);
+    ping = await sendToTab(tab.id, { type: "codeclip-ping" });
+  }
+  if (!ping || ping.phase === "content-script-missing" || ping.phase === "permission-missing") {
     const state = handshakePhase({ tab, contentScript: false, ping: null });
     return {
       ...tab,
@@ -131,9 +195,10 @@ async function candidateTabs(selectedUrl) {
     return origins.includes(parsed.origin);
   });
   const rank = (url) => {
-    if (url?.includes(":8787") && url.includes("/CodeClip")) return 0;
-    if (url?.includes("/CodeClip")) return 1;
-    return 2;
+    if (isOfficialCodeClipUrl(url)) return 0;
+    if (isPublicCodeClipUrl(url)) return 1;
+    if (url?.includes("/CodeClip")) return 2;
+    return 3;
   };
   const limited = interesting.sort((left, right) => rank(left.url) - rank(right.url)).slice(0, 8);
   const probed = await Promise.all(limited.map((tab) => probeTab(tab)));
@@ -141,12 +206,14 @@ async function candidateTabs(selectedUrl) {
 }
 
 async function discover(selectedUrl = "") {
+  await startupAttach;
   const { settings, origins, probed } = await candidateTabs(selectedUrl);
   const target = chooseTransferTarget(probed, {
     allowedOrigins: origins,
     extraPaths: settings.paths,
     selectedUrl,
     lastUrl: selectedUrl ? "" : settings.lastUrl,
+    destinationChoice: selectedUrl ? "" : settings.destinationChoice,
   });
   return {
     ok: Boolean(target.tab),
@@ -180,6 +247,7 @@ async function deliver(request = {}) {
 }
 
 async function deliverOnce(request) {
+  await startupAttach;
   const stored = await chrome.storage.session.get(PENDING_KEY);
   const record = stored[PENDING_KEY];
   const found = classifyPending(record);
@@ -201,6 +269,7 @@ async function deliverOnce(request) {
     extraPaths: settings.paths,
     selectedUrl,
     lastUrl: selectedUrl ? "" : settings.lastUrl,
+    destinationChoice: selectedUrl ? "" : settings.destinationChoice,
   });
   if (!target.tab) {
     return { ok: false, code: target.status, phase: target.status, reason: target.reason };
@@ -211,7 +280,18 @@ async function deliverOnce(request) {
   const result = await deliverCapture(found.payload, target.tab);
   if (!result.ok) return { ...result, code: result.phase || "rejected" };
   await chrome.storage.session.remove(PENDING_KEY);
-  await chrome.storage.local.set({ lastDestination: target.tab.url });
+  const destinationChoice = isOfficialCodeClipUrl(target.tab.url)
+    ? "official"
+    : isPublicCodeClipUrl(target.tab.url)
+      ? "public"
+      : isLocalProductionPage(target.tab.url)
+        ? "local"
+        : "custom";
+  await chrome.storage.local.set({
+    lastDestination: target.tab.url,
+    codeclipUrl: destinationUrl(target.tab.url),
+    destinationChoice,
+  });
   await chrome.tabs.update(target.tab.id, { active: true }).catch(() => {});
   if (Number.isInteger(target.tab.windowId)) {
     await chrome.windows.update(target.tab.windowId, { focused: true }).catch(() => {});
@@ -253,12 +333,72 @@ function onRuntimeMessage(message, sender, sendResponse) {
   return undefined;
 }
 
+async function attachOpenCodeClipTabs() {
+  const tabs = await chrome.tabs.query({ url: ATTACH_PATTERNS });
+  await Promise.all(tabs.map(async (tab) => {
+    if (!Number.isInteger(tab.id) || !tab.url) return;
+    let pattern = "";
+    try {
+      pattern = hostPatternFor(tab.url);
+    } catch {
+      return;
+    }
+    if (!(await chrome.permissions.contains({ origins: [pattern] }))) return;
+    await injectContentScript(tab.id);
+  }));
+}
+
+function shouldAttachUrl(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.origin === "https://codespros.github.io" || parsed.origin === "https://nihalcode.github.io") {
+      return parsed.pathname.startsWith("/CodeClip");
+    }
+    const loopback = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
+    if (!loopback) return false;
+    return parsed.port === "5173" || parsed.pathname.startsWith("/CodeClip");
+  } catch {
+    return false;
+  }
+}
+
+const CAPTURE_GRANT_KEY = "codeclip-capture-grant";
+
+function openCapturePanel(tab) {
+  if (tab && Number.isInteger(tab.id)) {
+    chrome.storage.session.set({
+      [CAPTURE_GRANT_KEY]: {
+        tabId: tab.id,
+        windowId: tab.windowId,
+        at: Date.now(),
+      },
+    }).catch(() => {});
+  }
+  const windowId = tab && Number.isInteger(tab.windowId) ? tab.windowId : undefined;
+  chrome.sidePanel.open(windowId === undefined ? {} : { windowId }).catch(() => {});
+}
+
 if (!globalThis.__codeclipBackgroundReady) {
   globalThis.__codeclipBackgroundReady = true;
   chrome.runtime.onMessage.addListener(onRuntimeMessage);
+  chrome.runtime.onInstalled.addListener(() => {
+    attachOpenCodeClipTabs().catch(() => {});
+  });
+  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
+  chrome.action.onClicked.addListener(openCapturePanel);
+  chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+    if (info.status === "complete" && shouldAttachUrl(tab.url || "")) {
+      injectContentScript(tabId).catch(() => {});
+    }
+  });
+  chrome.permissions.onRemoved.addListener(() => {
+    ensurePagesScript().catch(() => {});
+  });
 }
 
+const startupAttach = attachOpenCodeClipTabs().catch(() => {});
 ensurePagesScript().catch(() => {});
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
 chrome.storage.session.get(PENDING_KEY).then((stored) => {
   const record = stored?.[PENDING_KEY];
   if (shouldDiscardPending(classifyPending(record).state)) {
