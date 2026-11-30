@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import CodeEditor from "./CodeEditor";
 import TerminalPanel from "./TerminalPanel";
 import useCodeRunner from "../hooks/useCodeRunner";
-import { downloadFile, EXTENSIONS } from "../lib/project";
+import { EXTENSIONS } from "../lib/project";
 import { emptyHistory, recordEdit, redoEdit, undoEdit } from "../lib/editor";
 
 export default function EditorPanel({
@@ -117,15 +117,6 @@ export default function EditorPanel({
                   </button>
                   <button disabled={copying} onClick={copy}>
                     Copy
-                  </button>
-                  <button
-                    title={`Download ${file.name}`}
-                    onClick={() => {
-                      downloadFile(file);
-                      notify(`Download started: ${file.name}`);
-                    }}
-                  >
-                    Download
                   </button>
                 </div>
               )}

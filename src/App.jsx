@@ -6,9 +6,15 @@ import ProjectDialog from "./components/ProjectDialog";
 import LoginScreen from "./components/LoginScreen";
 import useProjects from "./hooks/useProjects";
 import useInference from "./hooks/useInference";
-import { createProject, makeId, validateName } from "./lib/project";
+import {
+  createProject,
+  downloadFile,
+  makeId,
+  validateName,
+} from "./lib/project";
 import { loadSettings, SETTINGS_KEY } from "./lib/storage";
 import { downloadProject } from "./lib/download";
+import DownloadMenu from "./components/DownloadMenu";
 import { loadSession, logout } from "./lib/auth";
 import {
   clearInferenceSession,
@@ -224,14 +230,21 @@ function ProjectsApp({ session, onLogout, bridge }) {
             Settings
           </button>
           {project && (
-            <button
-              className="top-button top-button--primary"
-              disabled={!project.files.length || exporting}
-              onClick={exportZip}
-              title="Download every file in this project as a ZIP"
-            >
-              {exporting ? "Preparing…" : "Download"}
-            </button>
+            <DownloadMenu
+              file={project.files.find(
+                (item) => item.id === project.selectedFileId,
+              )}
+              fileCount={project.files.length}
+              busy={exporting}
+              onAll={exportZip}
+              onFile={() => {
+                const file = project.files.find(
+                  (item) => item.id === project.selectedFileId,
+                );
+                downloadFile(file);
+                notify(`Download started: ${file.name}`);
+              }}
+            />
           )}
           <button
             className="top-button"
@@ -404,7 +417,10 @@ function ProjectsApp({ session, onLogout, bridge }) {
               <select
                 value={settings.aiMode || "auto"}
                 onChange={(event) =>
-                  setSettings((current) => ({ ...current, aiMode: event.target.value }))
+                  setSettings((current) => ({
+                    ...current,
+                    aiMode: event.target.value,
+                  }))
                 }
               >
                 <option value="auto">Auto</option>
@@ -427,11 +443,12 @@ function ProjectsApp({ session, onLogout, bridge }) {
               Allow cloud processing
             </label>
             <p className="hint">
-              Auto uses local Qwen when the companion is connected, and otherwise
-              hosted Gemini. Cloud AI and cloud compilation send the screenshot
-              or source, plus program input, to Google Gemini or OnlineCompiler.io.
-              Free-tier Gemini content may be used to improve Google's products.
-              Uncheck this box to stop those uploads. Manual mode never calls a model.
+              Auto uses local Qwen when the companion is connected, and
+              otherwise hosted Gemini. Cloud AI and cloud compilation send the
+              screenshot or source, plus program input, to Google Gemini or
+              OnlineCompiler.io. Free-tier Gemini content may be used to improve
+              Google's products. Uncheck this box to stop those uploads. Manual
+              mode never calls a model.
             </p>
             {companionError && (
               <p className="error-text" role="alert">
@@ -456,7 +473,11 @@ function ProjectsApp({ session, onLogout, bridge }) {
               >
                 Save companion address
               </button>
-              <button className="button button--small" type="button" onClick={refresh}>
+              <button
+                className="button button--small"
+                type="button"
+                onClick={refresh}
+              >
                 Check connection
               </button>
             </div>
@@ -498,10 +519,10 @@ function ProjectsApp({ session, onLogout, bridge }) {
                 a ZIP.
               </li>
               <li>
-                Run JavaScript or Python in the browser. Java, C, and C++ compile
-                through the hosted service after you allow cloud execution. Add
-                program input if the code reads from stdin, <code>input()</code>, or{" "}
-                <code>prompt()</code>.
+                Run JavaScript or Python in the browser. Java, C, and C++
+                compile through the hosted service after you allow cloud
+                execution. Add program input if the code reads from stdin,{" "}
+                <code>input()</code>, or <code>prompt()</code>.
               </li>
             </ol>
             <p className="hint">
@@ -513,8 +534,8 @@ function ProjectsApp({ session, onLogout, bridge }) {
               stay available. The Chrome extension can send a visible page or
               YouTube frame into the open project. Code is stored in this
               browser. Image previews are not saved. Python downloads its
-              runtime the first time you run it. Java, C, and C++ run only
-              after you allow the hosted compiler.
+              runtime the first time you run it. Java, C, and C++ run only after
+              you allow the hosted compiler.
             </p>
           </div>
           <footer className="modal__footer">

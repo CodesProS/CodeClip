@@ -90,6 +90,9 @@ button {
   border-bottom: 1px solid var(--border);
   background: var(--surface);
   gap: 16px;
+  position: sticky;
+  top: 0;
+  z-index: 40;
 }
 .brand {
   display: flex;
@@ -414,9 +417,82 @@ h1 {
   font-size: 11px;
 }
 .workspace-grid {
+  --gap: 14px;
+  --top: 73px;
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1.1fr);
-  min-height: calc(100vh - 73px);
+  grid-template-columns: 220px minmax(340px, 0.85fr) minmax(0, 1.45fr);
+  gap: var(--gap);
+  padding: var(--gap);
+  align-items: start;
+  min-height: calc(100vh - var(--top));
+  background: var(--bg);
+}
+.workspace-grid > .file-panel,
+.workspace-grid > .source-panel,
+.workspace-grid > .editor-panel {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 4%),
+    0 10px 28px -16px rgb(0 0 0 / 22%);
+}
+/* Files and the editor stay in view while the capture column scrolls. */
+.workspace-grid > .file-panel,
+.workspace-grid > .editor-panel {
+  position: sticky;
+  top: calc(var(--top) + var(--gap));
+}
+.workspace-grid > .file-panel {
+  max-height: calc(100vh - var(--top) - var(--gap) * 2);
+  overflow-y: auto;
+}
+.workspace-grid > .editor-panel {
+  height: calc(100vh - var(--top) - var(--gap) * 2);
+  min-height: 620px;
+}
+.download-menu {
+  position: relative;
+}
+.download-menu__caret {
+  font-size: 11px;
+  opacity: 0.8;
+}
+.download-menu__list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 50;
+  min-width: 250px;
+  padding: 6px;
+  display: grid;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 16px 40px -12px rgb(0 0 0 / 30%);
+}
+.download-menu__list button {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+}
+.download-menu__list button:hover:not(:disabled),
+.download-menu__list button:focus-visible {
+  background: var(--accent-soft);
+  outline: 0;
+}
+.download-menu__list strong {
+  font-size: 14px;
+}
+.download-menu__list span {
+  font-size: 12px;
+  color: var(--muted);
 }
 .file-panel,
 .source-panel,
@@ -874,6 +950,7 @@ h1 {
 .terminal {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   border-top: 2px solid var(--ink);
   background: var(--surface-2);
 }
@@ -882,11 +959,11 @@ h1 {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 14px 16px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--border);
 }
 .terminal__head h2 {
-  font-size: 16px;
+  font-size: 15px;
 }
 .terminal__head .hint {
   font-size: 11px;
@@ -932,7 +1009,7 @@ h1 {
   display: flex;
   align-items: flex-end;
   gap: 10px;
-  padding: 12px 16px;
+  padding: 10px 16px;
   flex-wrap: wrap;
   background: var(--surface);
 }
@@ -1008,7 +1085,7 @@ h1 {
   margin-left: auto;
 }
 .terminal__output {
-  height: 170px;
+  height: 130px;
   overflow: auto;
   padding: 12px 16px;
   background: var(--surface);
@@ -1232,12 +1309,14 @@ input[type="checkbox"] {
 
 @media (max-width: 1100px) {
   .workspace-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
   }
   .file-panel {
     grid-column: 1 / -1;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
+  }
+  .workspace-grid > .file-panel {
+    position: static;
+    max-height: none;
   }
   .files-heading {
     justify-content: flex-start;
@@ -1281,8 +1360,11 @@ input[type="checkbox"] {
   }
   .top-actions {
     width: 100%;
-    flex-wrap: nowrap;
-    overflow-x: auto;
+    flex-wrap: wrap;
+  }
+  .download-menu__list {
+    right: auto;
+    left: 0;
   }
   .top-button {
     min-height: 40px;
@@ -1314,9 +1396,19 @@ input[type="checkbox"] {
   .project-controls .field:not(.project-search) {
     flex: 1;
   }
+  .topbar {
+    position: static;
+  }
   .workspace-grid {
     display: flex;
     flex-direction: column;
+    align-items: stretch;
+    --gap: 10px;
+  }
+  .workspace-grid > .editor-panel {
+    position: static;
+    height: auto;
+    min-height: 0;
   }
   .source-panel {
     border-right: 0;
