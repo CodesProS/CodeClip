@@ -5,10 +5,20 @@ import Dialog from "./components/Dialog";
 import ProjectDialog from "./components/ProjectDialog";
 import LoginScreen from "./components/LoginScreen";
 import useProjects from "./hooks/useProjects";
+import useInference from "./hooks/useInference";
 import { createProject, makeId, validateName } from "./lib/project";
 import { loadSettings, SETTINGS_KEY } from "./lib/storage";
 import { downloadProject } from "./lib/download";
 import { loadSession, logout } from "./lib/auth";
+import {
+  clearInferenceSession,
+  connectionLabel,
+  loadCompanionBase,
+  saveCompanionBase,
+  setPairingToken,
+  validateCompanionBase,
+} from "./lib/api";
+import { installExtensionBridge } from "./lib/extensionBridge";
 
 function currentProjectId() {
   try {
@@ -23,10 +33,23 @@ function currentProjectId() {
 // Shows the login screen until someone logs in, then that account's projects.
 export default function App() {
   const [session, setSession] = useState(loadSession);
+  const bridge = useRef({
+    ready: false,
+    reason: "Log in and open a project before importing.",
+    onCapture() {},
+  });
 
   useEffect(() => {
     if (!session) document.title = "CodeClip · Log in";
   }, [session]);
+  useEffect(
+    () =>
+      installExtensionBridge({
+        getStatus: () => bridge.current,
+        onCapture: (payload) => bridge.current.onCapture(payload),
+      }),
+    [],
+  );
 
   if (!session) {
     return (
@@ -40,7 +63,14 @@ export default function App() {
     <ProjectsApp
       key={session.userId}
       session={session}
+      bridge={bridge}
       onLogout={() => {
+        clearInferenceSession();
+        bridge.current = {
+          ready: false,
+          reason: "Log in and open a project before importing.",
+          onCapture() {},
+        };
         logout();
         window.location.hash = "projects";
         setSession(null);
@@ -49,7 +79,7 @@ export default function App() {
   );
 }
 
-function ProjectsApp({ session, onLogout }) {
+function ProjectsApp({ session, onLogout, bridge }) {
   const { projects, setProjects, updateProject, saveError, saveStatus } =
     useProjects(session.userId);
   const [activeId, setActiveId] = useState(currentProjectId);
@@ -58,6 +88,12 @@ function ProjectsApp({ session, onLogout }) {
   const [settingsError, setSettingsError] = useState("");
   const [message, setMessage] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [apiBase, setApiBase] = useState(loadCompanionBase);
+  const [companionDraft, setCompanionDraft] = useState(apiBase);
+  const [pairingDraft, setPairingDraft] = useState("");
+  const [companionError, setCompanionError] = useState("");
+  const [incoming, setIncoming] = useState(null);
+  const { health, refresh } = useInference(apiBase);
   const toastTimer = useRef(null);
   const project = projects.find((item) => item.id === activeId);
 
@@ -82,6 +118,13 @@ function ProjectsApp({ session, onLogout }) {
     }
   }, [settings]);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
+  useEffect(() => {
+    bridge.current = {
+      ready: Boolean(project),
+      reason: project ? "" : "Open a project before importing a capture.",
+      onCapture: (payload) => setIncoming({ ...payload, token: crypto.randomUUID() }),
+    };
+  }, [bridge, project]);
 
   function notify(text) {
     clearTimeout(toastTimer.current);
@@ -228,6 +271,10 @@ function ProjectsApp({ session, onLogout }) {
           settings={settings}
           saveStatus={saveStatus}
           notify={notify}
+          apiBase={apiBase}
+          health={health}
+          incomingCapture={incoming}
+          onIncomingHandled={() => setIncoming(null)}
         />
       ) : activeId ? (
         <main id="main" tabIndex={-1} className="empty-state">
@@ -312,6 +359,62 @@ function ProjectsApp({ session, onLogout }) {
               Wrap long lines (hides line numbers)
             </label>
             <p className="hint">Preferences apply immediately.</p>
+            <label className="field">
+              Local companion address
+              <input
+                value={companionDraft}
+                placeholder="http://127.0.0.1:8787"
+                onChange={(event) => {
+                  setCompanionDraft(event.target.value);
+                  setCompanionError("");
+                }}
+              />
+            </label>
+            <label className="field">
+              Pairing token
+              <input
+                type="password"
+                autoComplete="off"
+                value={pairingDraft}
+                placeholder="Shown in the companion terminal"
+                onChange={(event) => {
+                  setPairingDraft(event.target.value);
+                  setPairingToken(event.target.value);
+                }}
+              />
+            </label>
+            <p className="hint">
+              {connectionLabel(health)}. The token stays in this tab only and is
+              required when this public page calls the local companion. Leave
+              the address empty during local development.
+            </p>
+            {companionError && (
+              <p className="error-text" role="alert">
+                {companionError}
+              </p>
+            )}
+            <div className="action-row">
+              <button
+                className="button button--small"
+                type="button"
+                onClick={() => {
+                  try {
+                    const next = saveCompanionBase(companionDraft);
+                    setApiBase(next);
+                    setCompanionDraft(next);
+                    setCompanionError("");
+                    refresh();
+                  } catch (problem) {
+                    setCompanionError(problem.message);
+                  }
+                }}
+              >
+                Save companion address
+              </button>
+              <button className="button button--small" type="button" onClick={refresh}>
+                Check connection
+              </button>
+            </div>
           </div>
           <footer className="modal__footer">
             <button
@@ -332,13 +435,17 @@ function ProjectsApp({ session, onLogout }) {
                 own language.
               </li>
               <li>
-                Try a preset sample, upload a screenshot to transcribe, or save
-                a video reference.
+                Try a preset sample, extract a screenshot with the local Qwen
+                model, transcribe one manually, or save a YouTube reference.
               </li>
-              <li>Review the code, language, and filename.</li>
+              <li>
+                Review the code, language, and filename. You can change any of
+                them before saving.
+              </li>
               <li>
                 Save a new file, or update an existing file after checking the
-                proposed changes.
+                proposed changes. Ambiguous merges can request a local AI
+                suggestion. Nothing is overwritten until you accept it.
               </li>
               <li>
                 Edit, copy, and download files, or download the whole project as
@@ -351,12 +458,14 @@ function ProjectsApp({ session, onLogout }) {
               </li>
             </ol>
             <p className="hint">
-              This milestone uses preset sample extraction and manual
-              transcription. AI vision and direct webpage capture are still
-              planned. Code runs in your browser; Python downloads its runtime
-              the first time. Java, C, and C++ cannot run yet. Code is stored
-              locally in this browser; clearing site data removes it. Image
-              previews are not saved.
+              Screenshot extraction uses a local Ollama model
+              (qwen3-vl:4b-instruct) through the companion on 127.0.0.1. The
+              public site keeps working without it: samples, manual
+              transcription, YouTube references, editing, and browser execution
+              stay available. The Chrome extension can send a visible page or
+              YouTube frame into the open project. Code is stored in this
+              browser. Image previews are not saved. Python downloads its
+              runtime the first time. Java, C, and C++ cannot run here.
             </p>
           </div>
           <footer className="modal__footer">

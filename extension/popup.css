@@ -1,0 +1,80 @@
+:root {
+  color: #202722;
+  background: #f5f5f1;
+  font: 13px/1.4 Inter, Arial, Helvetica, sans-serif;
+}
+body {
+  width: 320px;
+  margin: 0;
+  padding: 14px;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 18px;
+}
+.mark {
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: #345a48;
+  color: #fff;
+  font-family: ui-monospace, monospace;
+}
+button, input {
+  font: inherit;
+}
+button {
+  border: 1px solid #d5d9d2;
+  border-radius: 8px;
+  background: #fff;
+  color: #202722;
+  min-height: 36px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+button.primary, #send {
+  background: #345a48;
+  border-color: #345a48;
+  color: #fff;
+}
+button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0;
+  color: #606960;
+}
+input {
+  border: 1px solid #d5d9d2;
+  border-radius: 8px;
+  padding: 8px;
+  color: #202722;
+}
+.row {
+  display: flex;
+  gap: 8px;
+}
+.row button {
+  flex: 1;
+}
+.hint {
+  color: #606960;
+  margin: 0 0 10px;
+}
+#error, .error {
+  color: #ab3035;
+}
+canvas {
+  width: 100%;
+  height: auto;
+  border: 1px solid #d5d9d2;
+  border-radius: 8px;
+  background: #fff;
+  cursor: crosshair;
+}

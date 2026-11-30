@@ -10,9 +10,12 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --test",
+    "server": "node server/index.js",
+    "start": "node server/index.js --static"
   },
   "dependencies": {
+    "express": "^4.22.3",
     "jszip": "^3.10.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

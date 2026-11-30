@@ -9,4 +9,12 @@ export default defineConfig(({ command }) => ({
   plugins: [react()],
   // The code runner is a module worker that lazily imports the Python runtime.
   worker: { format: "es" },
+  server: {
+    proxy: {
+      "/api": {
+        target: "http://127.0.0.1:8787",
+        changeOrigin: true,
+      },
+    },
+  },
 }));
