@@ -1,9 +1,13 @@
 import {
   DEFAULT_DESTINATION,
+  PENDING_KEY,
+  classifyPending,
   destinationUrl,
   isCapturablePage,
-  isLegacyDevDefault,
+  isLocalProductionPage,
+  isOfficialCodeClipUrl,
   isPublicCodeClipUrl,
+  migrateDestination,
   pagesPermissionPatterns,
   sanitizePageUrl,
 } from "./protocol.js";
@@ -15,9 +19,12 @@ const sendButton = document.querySelector("#send");
 const cancelButton = document.querySelector("#cancel");
 const originInput = document.querySelector("#origin");
 const cropHint = document.querySelector("#crop-hint");
+const versionLabel = document.querySelector("#version");
+versionLabel.textContent = chrome.runtime.getManifest().version;
 
 let source = null;
 let drag = null;
+let captureMeta = null;
 
 function setStatus(message, isError = false) {
   status.textContent = message;
@@ -29,33 +36,130 @@ function rememberAddress(value) {
   originInput.dataset.explicit = "";
 }
 
+function choiceForAddress(address) {
+  if (isOfficialCodeClipUrl(address.href)) return "official";
+  if (isPublicCodeClipUrl(address.href)) return "public";
+  if (address.hostname === "127.0.0.1" || address.hostname === "localhost") return "local";
+  return "custom";
+}
+
 async function loadOrigin() {
-  const stored = await chrome.storage.local.get(["codeclipUrl", "lastDestination"]);
-  const saved = stored.lastDestination || stored.codeclipUrl;
-  if (typeof saved === "string" && isPublicCodeClipUrl(saved)) {
-    rememberAddress(destinationUrl(saved));
+  const stored = await chrome.storage.local.get(["codeclipUrl", "lastDestination", "destinationChoice"]);
+  const migrated = migrateDestination(stored);
+  if (migrated.migrated) {
+    await chrome.storage.local.set({
+      codeclipUrl: migrated.url,
+      lastDestination: migrated.url,
+      destinationChoice: migrated.choice,
+    });
+  }
+  rememberAddress(migrated.url || DEFAULT_DESTINATION);
+  if (migrated.choice === "local" || migrated.choice === "custom" || migrated.choice === "public") {
     originInput.dataset.explicit = "1";
+  }
+}
+
+async function restorePending() {
+  const stored = await chrome.storage.session.get(PENDING_KEY);
+  const raw = stored?.[PENDING_KEY];
+  const found = classifyPending(raw);
+  if (found.state === "expired") {
+    setStatus("This capture expired. Capture the page again.", true);
     return;
   }
-  const discovered = await chrome.runtime.sendMessage({ type: "codeclip-discover" }).catch(() => null);
-  if (discovered?.url && discovered.status !== "ambiguous" && discovered.status !== "manual") {
-    rememberAddress(destinationUrl(discovered.url) || DEFAULT_DESTINATION);
-    return;
-  }
-  if (typeof saved === "string" && saved && !isLegacyDevDefault(saved)) {
-    rememberAddress(destinationUrl(saved) || DEFAULT_DESTINATION);
-  } else {
-    rememberAddress(DEFAULT_DESTINATION);
-  }
-  if (discovered?.status === "ambiguous") setStatus(discovered.reason, true);
+  if (found.state !== "ready") return;
+  const payload = found.payload;
+  const image = new Image();
+  image.src = `data:${payload.mimeType};base64,${payload.image}`;
+  await image.decode();
+  draw(image);
+  captureMeta = {
+    pageUrl: raw.pageUrl || payload.pageUrl,
+    sourceType: raw.sourceType || payload.sourceType,
+    currentTime: raw.currentTime ?? payload.currentTime,
+    originalImage: raw.originalImage || payload.image,
+    createdAt: raw.createdAt,
+    videoId: raw.videoId || "",
+    crop: raw.crop || null,
+    status: raw.status || "pending",
+  };
+  window.__codeclipCapture = captureMeta;
+  const when = Number.isFinite(captureMeta.currentTime) ? ` at ${Math.floor(captureMeta.currentTime)}s` : "";
+  setStatus(
+    captureMeta.status === "failed"
+      ? `The last capture is still here${when}, including its crop. Send it again.`
+      : `The last capture is still here${when}. Send it again when CodeClip is ready.`,
+  );
 }
 
 originInput.addEventListener("input", () => {
   originInput.dataset.explicit = "1";
 });
 
+originInput.addEventListener("change", async () => {
+  originInput.dataset.explicit = "1";
+  try {
+    const address = new URL(originInput.value.trim());
+    if (!["http:", "https:"].includes(address.protocol)) return;
+    await chrome.storage.local.set({
+      codeclipUrl: destinationUrl(address.href) || DEFAULT_DESTINATION,
+      lastDestination: address.href,
+      destinationChoice: choiceForAddress(address),
+    });
+  } catch {
+    /* Keep the field as typed until it is a complete address. */
+  }
+});
+
+function isCodeClipPage(url) {
+  try {
+    if (isPublicCodeClipUrl(url) || isLocalProductionPage(url)) return true;
+    const parsed = new URL(url);
+    if (!["127.0.0.1", "localhost"].includes(parsed.hostname) || parsed.port !== "5173") return false;
+    const path = parsed.pathname.replace(/\/+$/, "") || "/";
+    return path === "/" || path === "/CodeClip";
+  } catch {
+    return false;
+  }
+}
+
+async function persistCapture(image, meta, crop, replace) {
+  const canvas = image instanceof HTMLCanvasElement ? image : cropImage(image, {
+    x: 0, y: 0, width: image.width, height: image.height,
+  });
+  let blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!blob) return null;
+  if (blob.size > 7_500_000) {
+    blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+  }
+  const encoded = await blobToBase64(blob);
+  const saved = await chrome.runtime.sendMessage({
+    type: "codeclip-save-pending",
+    payload: {
+      image: encoded,
+      originalImage: meta.originalImage || encoded,
+      mimeType: blob.type,
+      filename: blob.type === "image/jpeg" ? "capture.jpg" : "capture.png",
+      pageUrl: sanitizePageUrl(meta.pageUrl || ""),
+      sourceType: meta.sourceType || "image",
+      currentTime: meta.currentTime ?? null,
+      videoId: meta.videoId || "",
+      crop: crop || null,
+      createdAt: meta.createdAt,
+      status: meta.status || "pending",
+      replace: Boolean(replace),
+    },
+  });
+  return saved;
+}
+
+function previewLimit(image) {
+  const available = Math.max(220, document.body.clientWidth - 28);
+  return Math.max(1, Math.min(image.width, available));
+}
+
 function draw(image) {
-  const maxWidth = 292;
+  const maxWidth = previewLimit(image);
   const scale = Math.min(1, maxWidth / image.width);
   preview.width = Math.max(1, Math.round(image.width * scale));
   preview.height = Math.max(1, Math.round(image.height * scale));
@@ -130,33 +234,67 @@ async function pageInfo(tabId) {
 }
 
 captureButton.addEventListener("click", async () => {
-  setStatus("Capturing the visible page…");
-  sendButton.disabled = true;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || !isCapturablePage(tab.url || "")) {
-    setStatus("This page cannot be captured. Open a normal http or https tab.", true);
+    setStatus("This page cannot be captured. Open a normal http or https tab. The screenshot you already have is still here.", true);
+    if (source) sendButton.disabled = false;
     return;
   }
+  if (isCodeClipPage(tab.url || "")) {
+    setStatus("This tab is CodeClip, the destination. Switch back to the video or page you want to capture. The screenshot you already have is still here.", true);
+    if (source) sendButton.disabled = false;
+    return;
+  }
+  setStatus("Capturing the visible page…");
   try {
     const info = await pageInfo(tab.id);
     const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
     const image = new Image();
     image.src = dataUrl;
     await image.decode();
-    const cropped = info?.isYouTube ? videoCrop(image, info) : null;
-    draw(cropped || image);
-    window.__codeclipCapture = {
+    let crop = null;
+    let shown = image;
+    if (info?.isYouTube) {
+      const video = videoCrop(image, info);
+      if (video && info.rect && info.viewport?.w && info.viewport?.h) {
+        const scaleX = image.width / info.viewport.w;
+        const scaleY = image.height / info.viewport.h;
+        crop = {
+          x: Math.max(0, info.rect.x) * scaleX,
+          y: Math.max(0, info.rect.y) * scaleY,
+          width: Math.min(info.viewport.w, info.rect.width) * scaleX,
+          height: Math.min(info.viewport.h, info.rect.height) * scaleY,
+        };
+        shown = video;
+      }
+    }
+    const originalCanvas = cropImage(image, { x: 0, y: 0, width: image.width, height: image.height });
+    const originalBlob = await new Promise((resolve) => originalCanvas.toBlob(resolve, "image/png"));
+    captureMeta = {
       pageUrl: info?.pageUrl || tab.url,
       sourceType: info?.isYouTube ? "youtube" : "image",
       currentTime: info?.isYouTube ? info.currentTime : null,
+      originalImage: await blobToBase64(originalBlob),
+      createdAt: Date.now(),
+      crop,
+      status: "pending",
     };
+    window.__codeclipCapture = captureMeta;
+    draw(shown);
+    await persistCapture(shown, captureMeta, crop, true);
     setStatus(
-      cropped
+      crop
         ? "Cropped to the visible video. Adjust the rectangle if the code is only part of the frame."
         : "Drag around the code you want, or send the whole visible page.",
     );
-  } catch {
-    setStatus("The browser blocked this capture. Leave fullscreen or protected pages and try again.", true);
+  } catch (error) {
+    const text = error?.message || "";
+    if (/activeTab|all_urls|permission|invoked|cannot capture/i.test(text)) {
+      setStatus("Click the CodeClip icon while this tab is active, then choose Capture again. The screenshot you already have is still here.", true);
+    } else {
+      setStatus("The browser blocked this capture. Leave fullscreen or protected pages and try again. The screenshot you already have is still here.", true);
+    }
+    if (source) sendButton.disabled = false;
   }
 });
 
@@ -170,7 +308,7 @@ preview.addEventListener("pointerdown", (event) => {
   preview.setPointerCapture(event.pointerId);
 });
 
-preview.addEventListener("pointerup", (event) => {
+preview.addEventListener("pointerup", async (event) => {
   if (!drag || !source) return;
   const bounds = preview.getBoundingClientRect();
   const endX = event.clientX - bounds.left;
@@ -185,7 +323,13 @@ preview.addEventListener("pointerup", (event) => {
   };
   drag = null;
   if (rectangle.width < 8 || rectangle.height < 8) return;
-  draw(cropImage(source, rectangle));
+  const cropped = cropImage(source, rectangle);
+  draw(cropped);
+  if (captureMeta) {
+    captureMeta.crop = rectangle;
+    captureMeta.status = "pending";
+    await persistCapture(cropped, captureMeta, rectangle, false);
+  }
   setStatus("Crop ready. Send it when the preview looks right.");
 });
 
@@ -201,24 +345,11 @@ async function blobToBase64(blob) {
 sendButton.addEventListener("click", async () => {
   if (!source) return;
   sendButton.disabled = true;
-  const explicit = originInput.dataset.explicit === "1";
-  const stickyPublic = isPublicCodeClipUrl(originInput.value);
-  if (!explicit && !stickyPublic) {
-    const discovered = await chrome.runtime.sendMessage({ type: "codeclip-discover" }).catch(() => null);
-    if (discovered?.status === "ambiguous") {
-      setStatus(discovered.reason, true);
-      sendButton.disabled = false;
-      return;
-    }
-    if (discovered?.url && discovered.status !== "manual") {
-      rememberAddress(destinationUrl(discovered.url) || DEFAULT_DESTINATION);
-    }
-  }
   let address;
   try {
     address = new URL(originInput.value.trim());
   } catch {
-    setStatus("Enter the CodeClip address, such as http://127.0.0.1:8787/CodeClip/.", true);
+    setStatus("Enter the CodeClip address, such as https://codespros.github.io/CodeClip/.", true);
     sendButton.disabled = false;
     return;
   }
@@ -227,29 +358,20 @@ sendButton.addEventListener("click", async () => {
     sendButton.disabled = false;
     return;
   }
-  await chrome.storage.local.set({
-    codeclipUrl: destinationUrl(address.href) || DEFAULT_DESTINATION,
-    origins: [address.origin],
-    paths: [address.pathname],
-  });
-  if (address.hostname.endsWith(".github.io") || address.hostname === "github.io") {
-    if (!isPublicCodeClipUrl(address.href)) {
-      setStatus("Use https://nihalcode.github.io/CodeClip/ or https://codespros.github.io/CodeClip/.", true);
-      sendButton.disabled = false;
-      return;
-    }
-    const pattern = `${address.origin}/*`;
-    if (!pagesPermissionPatterns().includes(pattern)) {
-      setStatus("That GitHub Pages site is not an approved CodeClip destination.", true);
-      sendButton.disabled = false;
-      return;
-    }
-    const granted = await chrome.permissions.request({ origins: [pattern] });
-    if (!granted) {
-      setStatus("Allow the CodeClip extension on that GitHub Pages site, then send again.", true);
-      sendButton.disabled = false;
-      return;
-    }
+  const optionalPattern = `${address.origin}/CodeClip/*`;
+  const needsOptional = pagesPermissionPatterns().includes(optionalPattern);
+  const permissionRequest = needsOptional
+    ? chrome.permissions.request({ origins: [optionalPattern] })
+    : null;
+  if ((address.hostname.endsWith(".github.io") || address.hostname === "github.io") && !isPublicCodeClipUrl(address.href)) {
+    setStatus("Use https://codespros.github.io/CodeClip/ or https://nihalcode.github.io/CodeClip/.", true);
+    sendButton.disabled = false;
+    return;
+  }
+  if ((address.hostname.endsWith(".github.io") || address.hostname === "github.io") && !isOfficialCodeClipUrl(address.href) && !needsOptional) {
+    setStatus("That GitHub Pages site is not an approved CodeClip destination.", true);
+    sendButton.disabled = false;
+    return;
   }
   const canvas = source instanceof HTMLCanvasElement ? source : cropImage(source, {
     x: 0,
@@ -261,21 +383,41 @@ sendButton.addEventListener("click", async () => {
   if (blob.size > 7_500_000) {
     blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
   }
+  await chrome.storage.local.set({
+    codeclipUrl: destinationUrl(address.href) || DEFAULT_DESTINATION,
+    lastDestination: address.href,
+    destinationChoice: choiceForAddress(address),
+    origins: [address.origin],
+    paths: [address.pathname],
+  });
   const saved = await chrome.runtime.sendMessage({
     type: "codeclip-save-pending",
     payload: {
       image: await blobToBase64(blob),
       mimeType: blob.type,
       filename: blob.type === "image/jpeg" ? "capture.jpg" : "capture.png",
-      pageUrl: sanitizePageUrl(window.__codeclipCapture?.pageUrl || ""),
-      sourceType: window.__codeclipCapture?.sourceType || "image",
-      currentTime: window.__codeclipCapture?.currentTime ?? null,
+      pageUrl: sanitizePageUrl(captureMeta?.pageUrl || window.__codeclipCapture?.pageUrl || ""),
+      sourceType: captureMeta?.sourceType || window.__codeclipCapture?.sourceType || "image",
+      currentTime: captureMeta?.currentTime ?? window.__codeclipCapture?.currentTime ?? null,
+      originalImage: captureMeta?.originalImage || "",
+      crop: captureMeta?.crop || null,
+      createdAt: captureMeta?.createdAt,
+      videoId: captureMeta?.videoId || "",
+      status: "pending",
     },
   });
   if (!saved?.ok) {
     setStatus(saved?.reason || "The capture could not be prepared.", true);
     sendButton.disabled = false;
     return;
+  }
+  if (permissionRequest) {
+    const granted = await permissionRequest;
+    if (!granted) {
+      setStatus("Allow the CodeClip extension on that site, then send this same capture again.", true);
+      sendButton.disabled = false;
+      return;
+    }
   }
   const delivered = await chrome.runtime.sendMessage({
     type: "codeclip-deliver",
@@ -289,11 +431,16 @@ sendButton.addEventListener("click", async () => {
       sendButton.disabled = true;
     } else {
       sendButton.disabled = false;
+      if (captureMeta) {
+        captureMeta.status = "failed";
+        await persistCapture(source, captureMeta, captureMeta.crop, false);
+      }
     }
-    setStatus(delivered?.reason || "CodeClip did not receive the capture.", true);
+    setStatus(delivered?.reason || "CodeClip did not receive the capture. The screenshot and crop are still here.", true);
     return;
   }
   source = null;
+  captureMeta = null;
   preview.hidden = true;
   cropHint.hidden = true;
   setStatus("Sent to CodeClip. Extract the code from the screenshot tab.");
@@ -304,9 +451,23 @@ cancelButton.addEventListener("click", async () => {
   source = null;
   preview.hidden = true;
   cropHint.hidden = true;
+  captureMeta = null;
   sendButton.disabled = true;
-  setStatus("Capture cancelled.");
-  window.close();
+  setStatus("Capture cancelled. The panel stays open.");
 });
 
-loadOrigin();
+window.addEventListener("resize", () => {
+  if (source) draw(source);
+});
+
+chrome.storage.session.onChanged.addListener((changes) => {
+  const grant = changes["codeclip-capture-grant"];
+  if (!grant?.newValue) return;
+  setStatus(
+    source
+      ? "Chrome can capture this tab now. The screenshot you already have stays until you capture again."
+      : "This tab can be captured. Choose Capture visible page when the code is on screen.",
+  );
+});
+
+loadOrigin().then(restorePending).catch(() => {});

@@ -87,14 +87,79 @@ export const DEV_ORIGINS = Object.freeze([
   "http://127.0.0.1:5173",
   "http://localhost:5173",
 ]);
-export const DEFAULT_DESTINATION = "http://127.0.0.1:8787/CodeClip/";
+export const OFFICIAL_ORIGIN = "https://codespros.github.io";
+export const OFFICIAL_DESTINATION = "https://codespros.github.io/CodeClip/";
+export const DEFAULT_DESTINATION = OFFICIAL_DESTINATION;
 export const PUBLIC_PAGE_ORIGINS = Object.freeze([
   "https://nihalcode.github.io",
-  "https://codespros.github.io",
+  OFFICIAL_ORIGIN,
+]);
+export const OBSOLETE_AUTOMATIC_DESTINATIONS = Object.freeze([
+  "http://127.0.0.1:8787/CodeClip/",
+  "http://localhost:8787/CodeClip/",
+  "http://127.0.0.1:5173/",
+  "http://localhost:5173/",
 ]);
 
+export function isOfficialCodeClipUrl(value) {
+  try {
+    const url = new URL(String(value || ""));
+    return url.origin === OFFICIAL_ORIGIN && normalizePath(url.pathname) === "/CodeClip";
+  } catch {
+    return false;
+  }
+}
+
 export function pagesPermissionPatterns() {
-  return PUBLIC_PAGE_ORIGINS.map((origin) => `${origin}/*`);
+  return PUBLIC_PAGE_ORIGINS
+    .filter((origin) => origin !== OFFICIAL_ORIGIN)
+    .map((origin) => `${origin}/CodeClip/*`);
+}
+
+export function isIntentionalLocalDestination(value) {
+  try {
+    const url = new URL(String(value || ""));
+    const local = LOCAL_PRODUCTION_ORIGINS.includes(url.origin) || DEV_ORIGINS.includes(url.origin);
+    return local && url.hash.startsWith("#project/");
+  } catch {
+    return false;
+  }
+}
+
+export function isObsoleteAutomaticDefault(value) {
+  const destination = destinationUrl(value);
+  return OBSOLETE_AUTOMATIC_DESTINATIONS.includes(destination);
+}
+
+export function effectiveRememberedUrl(value, choice = "") {
+  if (choice === "local" || choice === "custom") return destinationUrl(value);
+  if (isIntentionalLocalDestination(value)) return destinationUrl(value);
+  if (isPublicCodeClipUrl(value)) return destinationUrl(value);
+  return "";
+}
+
+export function migrateDestination(stored = {}) {
+  const choice = ["local", "custom", "public", "official"].includes(stored.destinationChoice)
+    ? stored.destinationChoice
+    : "";
+  const raw = stored.lastDestination || stored.codeclipUrl || "";
+  const remembered = effectiveRememberedUrl(raw, choice);
+  if (choice === "local" || choice === "custom") {
+    return { url: remembered || DEFAULT_DESTINATION, choice, migrated: false };
+  }
+  if (remembered && isPublicCodeClipUrl(remembered)) {
+    const nextChoice = isOfficialCodeClipUrl(remembered) ? "official" : "public";
+    return { url: remembered, choice: nextChoice, migrated: choice !== nextChoice };
+  }
+  if (remembered && (choice === "local" || isIntentionalLocalDestination(raw))) {
+    return { url: remembered, choice: "local", migrated: choice !== "local" };
+  }
+  const migrated = Boolean(raw) && destinationUrl(raw) !== DEFAULT_DESTINATION;
+  return {
+    url: DEFAULT_DESTINATION,
+    choice: "official",
+    migrated: migrated || (Boolean(choice) && choice !== "official"),
+  };
 }
 
 export function isPublicCodeClipUrl(value) {
@@ -197,7 +262,7 @@ export function chooseTransferTarget(tabs, options = {}) {
   const extraPaths = options.extraPaths || [];
   const selectedUrl = options.selectedUrl || "";
   const selectedId = Number.isInteger(options.selectedId) ? options.selectedId : null;
-  const lastUrl = options.lastUrl && !isLegacyDevDefault(options.lastUrl) ? options.lastUrl : "";
+  const lastUrl = effectiveRememberedUrl(options.lastUrl, options.destinationChoice || "");
   const list = Array.isArray(tabs) ? tabs : [];
   const pool = list.filter(
     (tab) => tab && Number.isInteger(tab.id) && isTransferCandidate(tab.url || "", allowedOrigins, extraPaths),
@@ -235,8 +300,7 @@ export function chooseTransferTarget(tabs, options = {}) {
     };
   }
 
-  // A remembered public site stays selected even when a local tab is also open.
-  if (lastUrl && isPublicCodeClipUrl(lastUrl)) {
+  if (lastUrl) {
     const last = pool.filter((tab) => sameDestination(tab.url, lastUrl));
     const lastReady = last.filter((tab) => tab.ready === true);
     if (lastReady.length === 1) return choice("last", lastReady[0]);
@@ -244,37 +308,27 @@ export function chooseTransferTarget(tabs, options = {}) {
       return ambiguous(lastReady, "Several tabs match the last CodeClip address. Activate the one you want.");
     }
     if (last.length === 1) return choice("last", last[0]);
-  }
-
-  const ready = pool.filter((tab) => tab.ready === true);
-  const localReady = ready.filter((tab) => isLocalProductionPage(tab.url));
-  if (localReady.length === 1) return choice("local-production", localReady[0]);
-  if (localReady.length > 1) {
-    return ambiguous(localReady, "Several local CodeClip tabs are ready. Activate the one that should receive the capture.");
-  }
-  if (ready.length > 1) {
-    return ambiguous(ready, "Several CodeClip tabs are ready. Enter the address of the one that should receive the capture.");
-  }
-  if (ready.length === 1) return choice("ready", ready[0]);
-
-  if (lastUrl) {
-    const last = pool.filter((tab) => sameDestination(tab.url, lastUrl));
-    if (last.length === 1) return choice("last", last[0]);
     if (last.length > 1) {
       return ambiguous(last, "Several tabs match the last CodeClip address. Activate the one you want.");
     }
   }
 
-  const localOpen = pool.filter((tab) => isLocalProductionPage(tab.url));
-  if (localOpen.length === 1) return choice("local-production", localOpen[0]);
-  if (localOpen.length > 1) {
-    return ambiguous(localOpen, "Several local CodeClip tabs are open. Activate the one that should receive the capture.");
+  const official = pool.filter((tab) => isOfficialCodeClipUrl(tab.url));
+  const officialReady = official.filter((tab) => tab.ready === true);
+  if (officialReady.length === 1) return choice("official", officialReady[0]);
+  if (officialReady.length > 1) {
+    return ambiguous(officialReady, "Several official CodeClip tabs are ready. Activate the one that should receive the capture.");
   }
+  if (official.length === 1) return choice("official", official[0]);
+  if (official.length > 1) {
+    return ambiguous(official, "Several official CodeClip tabs are open. Activate the one that should receive the capture.");
+  }
+
   return {
     status: "manual",
     tab: null,
     tabs: [],
-    reason: "Open CodeClip and a project first, then send the capture again.",
+    reason: `Open ${OFFICIAL_DESTINATION} and a project, then send the capture again.`,
   };
 }
 
@@ -357,18 +411,15 @@ export function missingContentScriptError(message) {
   );
 }
 
-export function transferFailure(message, injected) {
+export function transferFailure(message) {
   const text = String(message || "");
-  if (missingContentScriptError(text) && !injected) {
-    return { action: "inject", reason: "The capture helper is not running in that tab yet." };
-  }
-  if (missingContentScriptError(text)) {
+  if (missingContentScriptError(text) || /Extension context invalidated/i.test(text)) {
     return {
-      action: "stop",
-      reason: `CodeClip is open, but the page was not ready (${text}). Reload the extension at chrome://extensions, then refresh the CodeClip tab.`,
+      action: "inject",
+      reason: `The capture helper is not running in that tab (${text}). The capture is still here.`,
     };
   }
-  return { action: "stop", reason: text || "CodeClip did not accept the capture." };
+  return { action: "stop", reason: text || "CodeClip did not accept the capture. The capture is still here." };
 }
 
 function captureId(payload) {
@@ -376,10 +427,57 @@ function captureId(payload) {
   return globalThis.crypto?.randomUUID?.() || "";
 }
 
+export function videoIdFrom(value) {
+  try {
+    const url = new URL(String(value || ""));
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    if (!["youtube.com", "m.youtube.com", "youtu.be"].includes(host)) return "";
+    const id = host === "youtu.be" ? url.pathname.slice(1).split("/")[0] : url.searchParams.get("v") || "";
+    return /^[\w-]{11}$/.test(id) ? id : "";
+  } catch {
+    return "";
+  }
+}
+
+export function normalizeCrop(value) {
+  if (!value || typeof value !== "object") return null;
+  const crop = {
+    x: Number(value.x),
+    y: Number(value.y),
+    width: Number(value.width),
+    height: Number(value.height),
+  };
+  if (![crop.x, crop.y, crop.width, crop.height].every((item) => Number.isFinite(item))) return null;
+  if (crop.width < 1 || crop.height < 1) return null;
+  return crop;
+}
+
+function sessionFields(payload, previous, now) {
+  const fallbackImage = typeof payload.image === "string" ? payload.image : "";
+  const original = typeof payload.originalImage === "string" && payload.originalImage
+    ? payload.originalImage
+    : (typeof previous?.originalImage === "string" && previous.originalImage ? previous.originalImage : fallbackImage);
+  const pageUrl = payload.pageUrl || previous?.pageUrl || "";
+  return {
+    originalImage:
+      original &&
+      original.length <= 12_000_000 &&
+      original.length + fallbackImage.length <= 9_000_000
+        ? original
+        : fallbackImage,
+    crop: normalizeCrop(payload.crop) || (!payload.replace ? normalizeCrop(previous?.crop) : null),
+    videoId: videoIdFrom(pageUrl) || (!payload.replace && typeof previous?.videoId === "string" ? previous.videoId : ""),
+    createdAt: !payload.replace && Number.isFinite(previous?.createdAt)
+      ? previous.createdAt
+      : (Number.isFinite(payload.createdAt) ? payload.createdAt : now),
+    status: payload.status === "failed" ? "failed" : "pending",
+  };
+}
+
 export function pendingRecord(payload, now = Date.now()) {
   const message = captureMessage({ ...payload, id: captureId(payload) });
   if (!message) return null;
-  return { ...message.payload, expiresAt: now + PENDING_TTL_MS };
+  return { ...message.payload, expiresAt: now + PENDING_TTL_MS, ...sessionFields(payload, null, now) };
 }
 
 export function classifyPending(record, now = Date.now()) {
@@ -405,8 +503,16 @@ export function shouldDiscardPending(state) {
 export function refreshPending(record, payload, now = Date.now()) {
   const current = classifyPending(record, now);
   if (current.state === "expired") return null;
-  const next = pendingRecord({ ...payload, id: record?.id || payload?.id }, now);
+  const replacing = payload?.replace === true;
+  const next = pendingRecord({
+    ...payload,
+    id: replacing ? payload?.id || "" : (record?.id || payload?.id),
+  }, now);
   if (!next) return null;
-  if (current.state === "ready") next.expiresAt = record.expiresAt;
+  Object.assign(next, sessionFields(payload, replacing ? null : record, now));
+  if (current.state === "ready" && !replacing) {
+    next.expiresAt = record.expiresAt;
+    next.createdAt = record.createdAt;
+  }
   return next;
 }

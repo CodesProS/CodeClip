@@ -415,8 +415,7 @@ export default function CapturePanel({
               </div>
             )}
             <p className="hint">
-              Extract code with the local Qwen model, or transcribe it yourself.
-              The image preview stays in this session only.
+              Extract code with the local Qwen model, a cloud model (by enabling cloud processing in settings), or transcribe it yourself. The image preview stays in this session only.
             </p>
             <div className="action-row">
               <button

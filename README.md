@@ -113,7 +113,7 @@ The YouTube reference tab still accepts a video URL and a timestamp such as `03:
 
 To capture a frame, install `extension/` unpacked (see `extension/README.md`):
 
-1. `chrome://extensions`, Developer mode, Load unpacked, choose `extension`.
+1. `chrome://extensions`, Developer mode, Load unpacked, choose this repository's `extension` folder. After an update, click Reload on CodeClip Capture, then refresh the open CodeClip tab. The panel shows the extension version.
 2. Open a CodeClip project.
 3. Pause a YouTube lesson or open a normal webpage.
 4. Capture visible page, crop if needed, and Send to CodeClip.
@@ -167,7 +167,7 @@ Vision and merge evaluation scripts live in `eval/`. `node eval/render-fixtures.
 - Chrome blocks the public site from calling 127.0.0.1: allow the local-network prompt, or open the local `/CodeClip/` app.
 - The pairing token is rejected: copy the current token from the companion terminal. It changes every time the companion starts.
 - Extraction is slow or the screenshot is unreadable: the first request loads the model. Crop to the code and retry, or transcribe manually.
-- The extension does not deliver: CodeClip must be logged in with a project open, on an approved address. Reload that tab after installing the extension.
+- The extension does not deliver: CodeClip must be logged in with a project open, on an approved address. The default address is `https://codespros.github.io/CodeClip/`. Reload that tab after installing or reloading the extension. A failed send keeps the capture for retry.
 - Cloud fallback is unavailable: it is off unless `.env` enables it with a free-tier key and an allowlisted model.
 - GitHub Pages cannot find assets: the site must be served under `/CodeClip/`.
 
@@ -177,7 +177,7 @@ Visitors can use the public site without Ollama or a compiler install.
 
 1. Open the site, create an account, and create a project. Accounts stay in this browser.
 2. In Settings, choose Auto, Local AI, Cloud AI, or Manual. Allow cloud processing before the first hosted request. The notice covers Gemini and OnlineCompiler.io, including that free-tier Gemini content may be used to improve Google's products.
-3. Add a screenshot, or send one from the Chrome extension to `https://nihalcode.github.io/CodeClip/` or `https://codespros.github.io/CodeClip/`. A remembered public destination is not replaced by a local tab.
+3. Add a screenshot, or send one from the Chrome extension. The default destination is `https://codespros.github.io/CodeClip/`. Localhost is used only when you select it. A remembered public destination is not replaced by a local tab.
 4. Extract, review, and save. Then run the file. JavaScript and Python stay in the browser. Java, C, and C++ use the hosted compiler and batch program input.
 
 The Worker URL and Turnstile site key are public values in `public/cloud-config.json`. Provider keys are Worker secrets only. See `cloud/README.md` for deploy, quotas, and the kill switches `CLOUD_INFERENCE_ENABLED` and `CLOUD_COMPILE_ENABLED`.
