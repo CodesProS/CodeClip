@@ -399,6 +399,40 @@ function ProjectsApp({ session, onLogout, bridge }) {
               required when this public page calls the local companion. Leave
               the address empty during local development.
             </p>
+            <label className="field">
+              AI mode
+              <select
+                value={settings.aiMode || "auto"}
+                onChange={(event) =>
+                  setSettings((current) => ({ ...current, aiMode: event.target.value }))
+                }
+              >
+                <option value="auto">Auto</option>
+                <option value="local">Local AI</option>
+                <option value="cloud">Cloud AI</option>
+                <option value="manual">Manual</option>
+              </select>
+            </label>
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={settings.cloudConsent === true}
+                onChange={(event) =>
+                  setSettings((current) => ({
+                    ...current,
+                    cloudConsent: event.target.checked,
+                  }))
+                }
+              />{" "}
+              Allow cloud processing
+            </label>
+            <p className="hint">
+              Auto uses local Qwen when the companion is connected, and otherwise
+              hosted Gemini. Cloud AI and cloud compilation send the screenshot
+              or source, plus program input, to Google Gemini or OnlineCompiler.io.
+              Free-tier Gemini content may be used to improve Google's products.
+              Uncheck this box to stop those uploads. Manual mode never calls a model.
+            </p>
             {companionError && (
               <p className="error-text" role="alert">
                 {companionError}
@@ -463,8 +497,9 @@ function ProjectsApp({ session, onLogout, bridge }) {
                 a ZIP.
               </li>
               <li>
-                Run JavaScript or Python files from the Run Code panel. Add
-                program input if your code reads from <code>input()</code> or{" "}
+                Run JavaScript or Python in the browser. Java, C, and C++ compile
+                through the hosted service after you allow cloud execution. Add
+                program input if the code reads from stdin, <code>input()</code>, or{" "}
                 <code>prompt()</code>.
               </li>
             </ol>
@@ -476,7 +511,8 @@ function ProjectsApp({ session, onLogout, bridge }) {
               stay available. The Chrome extension can send a visible page or
               YouTube frame into the open project. Code is stored in this
               browser. Image previews are not saved. Python downloads its
-              runtime the first time. Java, C, and C++ cannot run here.
+              runtime the first time you run it. Java, C, and C++ run only
+              after you allow the hosted compiler.
             </p>
           </div>
           <footer className="modal__footer">

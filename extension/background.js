@@ -4,6 +4,7 @@ import {
   classifyPending,
   handshakePhase,
   originsForDiscovery,
+  pagesPermissionPatterns,
   pendingRecord,
   refreshPending,
   shouldDiscardPending,
@@ -22,16 +23,23 @@ async function storedSettings() {
 }
 
 async function ensurePagesScript() {
-  const granted = await chrome.permissions.contains({
-    origins: ["https://*.github.io/*"],
-  });
-  if (!granted) return;
+  const granted = [];
+  for (const origin of pagesPermissionPatterns()) {
+    if (await chrome.permissions.contains({ origins: [origin] })) granted.push(origin);
+  }
+  if (!granted.length) return;
   const existing = await chrome.scripting.getRegisteredContentScripts();
-  if (existing.some((script) => script.id === "codeclip-pages")) return;
+  const current = existing.find((script) => script.id === "codeclip-pages");
+  const same =
+    current &&
+    granted.length === (current.matches || []).length &&
+    granted.every((origin) => current.matches.includes(origin));
+  if (same) return;
+  if (current) await chrome.scripting.unregisterContentScripts({ ids: ["codeclip-pages"] });
   await chrome.scripting.registerContentScripts([
     {
       id: "codeclip-pages",
-      matches: ["https://*.github.io/*"],
+      matches: granted,
       js: ["content.js"],
       runAt: "document_idle",
     },

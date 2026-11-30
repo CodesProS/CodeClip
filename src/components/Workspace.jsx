@@ -214,6 +214,7 @@ export default function Workspace({
           health={health}
           externalCapture={incomingCapture}
           onExternalHandled={onIncomingHandled}
+          settings={settings}
         />
         <EditorPanel
           file={file}
@@ -236,7 +237,7 @@ export default function Workspace({
           project={project}
           settings={settings}
           apiBase={apiBase}
-          cloudReady={Boolean(health?.cloudFallbackConfigured)}
+          cloudReady={Boolean(health?.cloudFallbackConfigured) || settings?.cloudConsent === true}
           onSave={saveCapture}
           onClose={() => setCapture(null)}
         />

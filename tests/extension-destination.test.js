@@ -94,6 +94,19 @@ test("an explicit address is used, then the last valid destination, never a rand
   );
   assert.equal(last.status, "last");
   assert.equal(last.tab.id, 8);
+  const publicOverLocal = chooseTransferTarget(
+    [
+      { id: 2, url: "http://127.0.0.1:8787/CodeClip/", ready: true },
+      { id: 9, url: "https://nihalcode.github.io/CodeClip/", ready: true },
+    ],
+    {
+      allowedOrigins: origins,
+      lastUrl: "https://nihalcode.github.io/CodeClip/",
+    },
+  );
+  assert.equal(publicOverLocal.status, "last");
+  assert.equal(publicOverLocal.tab.id, 9);
+
   const ignoredDevDefault = chooseTransferTarget(
     [{ id: 3, url: "http://127.0.0.1:5173/", ready: false }],
     { allowedOrigins: origins, lastUrl: "http://127.0.0.1:5173/" },

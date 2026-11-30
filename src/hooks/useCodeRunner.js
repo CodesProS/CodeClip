@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { COMPILED_LANGUAGES, executeCompiled } from "../lib/compiledRunner";
 import { MAX_OUTPUT_LINES, RUN_TIMEOUT_MS } from "../lib/runner";
 
 // status: ready | loading | running | done | error | stopped
@@ -8,6 +9,7 @@ export default function useCodeRunner() {
   const workers = useRef({});
   const active = useRef(null);
   const timer = useRef(null);
+  const cloudAbort = useRef(null);
   const lineId = useRef(0);
 
   function append(stream, text) {
@@ -29,7 +31,55 @@ export default function useCodeRunner() {
     setStatus(nextStatus);
   }
 
-  function run({ language, code, stdin, filename }) {
+  function run({ language, code, stdin, filename, files = [], cloudConsent = false }) {
+    if (COMPILED_LANGUAGES.includes(language)) {
+      cloudAbort.current?.abort();
+      const controller = new AbortController();
+      cloudAbort.current = controller;
+      active.current = language;
+      setOutput([]);
+      setStatus("running");
+      append("system", `$ run ${filename}`);
+      if (!cloudConsent) {
+        append(
+          "stderr",
+          "Allow cloud execution in Settings first. Java, C, and C++ are compiled by OnlineCompiler.io, so the source and program input leave this computer.",
+        );
+        finish("error");
+        cloudAbort.current = null;
+        return;
+      }
+      append(
+        "system",
+        "Sending this file and program input to the hosted compiler. Stopping the wait does not cancel a run the service already accepted.",
+      );
+      executeCompiled({ language, code, stdin, filename, files, signal: controller.signal })
+        .then((result) => {
+          if (cloudAbort.current !== controller) return;
+          if (result.skippedFiles?.length) {
+            append(
+              "system",
+              `Other files with their own main were not compiled: ${result.skippedFiles.join(", ")}.`,
+            );
+          }
+          if (result.stdout) append("stdout", result.stdout);
+          if (result.stderr) append("stderr", result.stderr);
+          const kind = result.failureKind ? ` (${result.failureKind})` : "";
+          append(
+            "system",
+            `Exit ${result.exitCode ?? "?"}${kind}. ${result.provider || "onlinecompiler"}.`,
+          );
+          finish(result.status === "success" ? "done" : "error");
+          cloudAbort.current = null;
+        })
+        .catch((problem) => {
+          if (problem?.name === "AbortError" || cloudAbort.current !== controller) return;
+          append("stderr", problem.message || "The hosted compiler could not run that file.");
+          finish("error");
+          cloudAbort.current = null;
+        });
+      return;
+    }
     if (active.current) discard(active.current);
     clearTimeout(timer.current);
     // JavaScript gets a fresh worker so leftover timers from an earlier run
@@ -82,6 +132,16 @@ export default function useCodeRunner() {
   }
 
   function stop() {
+    if (cloudAbort.current) {
+      cloudAbort.current.abort();
+      cloudAbort.current = null;
+      append(
+        "system",
+        "Stopped waiting. A run the compiler service already accepted is not cancelled from here.",
+      );
+      finish("stopped");
+      return;
+    }
     if (!active.current) return;
     discard(active.current);
     append("system", "Stopped by user.");

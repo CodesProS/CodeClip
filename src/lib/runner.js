@@ -1,6 +1,39 @@
 // Code running helpers shared by the browser worker and the Node tests.
 
 export const RUNNABLE_LANGUAGES = ["JavaScript", "Python"];
+export const PYTHON_LOAD_TIMEOUT_MS = 90_000;
+
+// One in-flight download is shared. A failed or timed-out load can be retried.
+export function createPythonLoader({ load, timeoutMs = PYTHON_LOAD_TIMEOUT_MS, timers = globalThis } = {}) {
+  let pending = null;
+  return {
+    get pending() {
+      return pending;
+    },
+    load() {
+      if (!pending) {
+        let timer;
+        const timeout = new Promise((_, reject) => {
+          timer = timers.setTimeout(
+            () => reject(new Error("Python is still loading. Wait a moment and run again.")),
+            timeoutMs,
+          );
+        });
+        pending = Promise.race([Promise.resolve().then(load), timeout])
+          .then((value) => {
+            timers.clearTimeout(timer);
+            return value;
+          })
+          .catch((error) => {
+            timers.clearTimeout(timer);
+            pending = null;
+            throw error;
+          });
+      }
+      return pending;
+    },
+  };
+}
 export const RUN_TIMEOUT_MS = 15000;
 export const MAX_OUTPUT_LINES = 2000;
 

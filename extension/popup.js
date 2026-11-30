@@ -3,6 +3,8 @@ import {
   destinationUrl,
   isCapturablePage,
   isLegacyDevDefault,
+  isPublicCodeClipUrl,
+  pagesPermissionPatterns,
   sanitizePageUrl,
 } from "./protocol.js";
 
@@ -29,12 +31,17 @@ function rememberAddress(value) {
 
 async function loadOrigin() {
   const stored = await chrome.storage.local.get(["codeclipUrl", "lastDestination"]);
+  const saved = stored.lastDestination || stored.codeclipUrl;
+  if (typeof saved === "string" && isPublicCodeClipUrl(saved)) {
+    rememberAddress(destinationUrl(saved));
+    originInput.dataset.explicit = "1";
+    return;
+  }
   const discovered = await chrome.runtime.sendMessage({ type: "codeclip-discover" }).catch(() => null);
   if (discovered?.url && discovered.status !== "ambiguous" && discovered.status !== "manual") {
     rememberAddress(destinationUrl(discovered.url) || DEFAULT_DESTINATION);
     return;
   }
-  const saved = stored.lastDestination || stored.codeclipUrl;
   if (typeof saved === "string" && saved && !isLegacyDevDefault(saved)) {
     rememberAddress(destinationUrl(saved) || DEFAULT_DESTINATION);
   } else {
@@ -195,7 +202,8 @@ sendButton.addEventListener("click", async () => {
   if (!source) return;
   sendButton.disabled = true;
   const explicit = originInput.dataset.explicit === "1";
-  if (!explicit) {
+  const stickyPublic = isPublicCodeClipUrl(originInput.value);
+  if (!explicit && !stickyPublic) {
     const discovered = await chrome.runtime.sendMessage({ type: "codeclip-discover" }).catch(() => null);
     if (discovered?.status === "ambiguous") {
       setStatus(discovered.reason, true);
@@ -225,11 +233,20 @@ sendButton.addEventListener("click", async () => {
     paths: [address.pathname],
   });
   if (address.hostname.endsWith(".github.io") || address.hostname === "github.io") {
-    const granted = await chrome.permissions.request({
-      origins: ["https://*.github.io/*"],
-    });
+    if (!isPublicCodeClipUrl(address.href)) {
+      setStatus("Use https://nihalcode.github.io/CodeClip/ or https://codespros.github.io/CodeClip/.", true);
+      sendButton.disabled = false;
+      return;
+    }
+    const pattern = `${address.origin}/*`;
+    if (!pagesPermissionPatterns().includes(pattern)) {
+      setStatus("That GitHub Pages site is not an approved CodeClip destination.", true);
+      sendButton.disabled = false;
+      return;
+    }
+    const granted = await chrome.permissions.request({ origins: [pattern] });
     if (!granted) {
-      setStatus("Allow CodeClip on github.io, or open the local app instead.", true);
+      setStatus("Allow the CodeClip extension on that GitHub Pages site, then send again.", true);
       sendButton.disabled = false;
       return;
     }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { COMPILED_LANGUAGES } from "../lib/compiledRunner";
 import { LANGUAGES } from "../lib/project";
 import { RUNNABLE_LANGUAGES } from "../lib/runner";
 
@@ -11,8 +12,9 @@ const STATUS_LABELS = {
   stopped: "Stopped",
 };
 
-export default function TerminalPanel({ file, runner, runRef }) {
-  const runnable = (language) => RUNNABLE_LANGUAGES.includes(language);
+export default function TerminalPanel({ file, files = [], runner, runRef, settings }) {
+  const runnable = (language) =>
+    RUNNABLE_LANGUAGES.includes(language) || COMPILED_LANGUAGES.includes(language);
   const [language, setLanguage] = useState(() =>
     runnable(file.language) ? file.language : "JavaScript",
   );
@@ -32,7 +34,14 @@ export default function TerminalPanel({ file, runner, runRef }) {
   function run() {
     if (runner.busy || !file.code.trim() || !runnable(language)) return;
     setCollapsed(false);
-    runner.run({ language, code: file.code, stdin, filename: file.name });
+    runner.run({
+      language,
+      code: file.code,
+      stdin,
+      filename: file.name,
+      files,
+      cloudConsent: settings?.cloudConsent === true,
+    });
   }
   // Lets the editor start a run with Ctrl+Enter.
   runRef.current = run;
@@ -42,7 +51,9 @@ export default function TerminalPanel({ file, runner, runRef }) {
       <header className="terminal__head">
         <div>
           <h2>Run Code</h2>
-          <p className="hint">Runs JavaScript and Python in your browser</p>
+          <p className="hint">
+            JavaScript and Python run in this browser. Java, C, and C++ use the hosted compiler.
+          </p>
         </div>
         <span className={`run-status run-status--${runner.status}`}>
           <i aria-hidden="true" />
@@ -92,7 +103,7 @@ export default function TerminalPanel({ file, runner, runRef }) {
         <p className="terminal__note" role="note">
           {runnable(file.language)
             ? `This file is ${file.language}; it will run as ${language}.`
-            : `${file.language} files cannot run in the browser yet. Only JavaScript and Python are supported.`}
+            : `${file.language} cannot be executed. JavaScript and Python run here. Java, C, and C++ use the hosted compiler.`}
         </p>
       )}
       {showInput && (

@@ -165,8 +165,12 @@ export function loadSettings() {
         ? saved.fontSize
         : 14,
       wordWrap: saved?.wordWrap === true,
+      aiMode: ["auto", "local", "cloud", "manual"].includes(saved?.aiMode)
+        ? saved.aiMode
+        : "auto",
+      cloudConsent: saved?.cloudConsent === true,
     };
   } catch {
-    return { theme: "light", fontSize: 14, wordWrap: false };
+    return { theme: "light", fontSize: 14, wordWrap: false, aiMode: "auto", cloudConsent: false };
   }
 }

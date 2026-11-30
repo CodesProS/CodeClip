@@ -9,6 +9,9 @@ import {
 } from "../lib/project";
 import { planMerge } from "../lib/merge";
 import { apiRequest } from "../lib/api";
+import { cloudMerge } from "../lib/cloudApi";
+import { loadCloudConfig } from "../lib/cloudConfig";
+import { turnstileToken } from "../lib/turnstile";
 
 export default function ReviewDialog({
   capture,
@@ -103,19 +106,43 @@ export default function ReviewDialog({
     setAiBusy(true);
     setAiError("");
     try {
-      const result = await apiRequest(apiBase, "/api/merge", {
-        method: "POST",
-        signal: controller.signal,
-        body: {
-          filename: target.name,
-          language,
-          existingCode: basis,
-          incomingCode: code,
-          regions: plan.regions,
-          provider,
-          cloudConsent: provider === "cloud",
-        },
-      });
+      let result;
+      if (provider === "cloud") {
+        if (settings?.cloudConsent !== true) {
+          throw new Error(
+            "Allow cloud processing in Settings before sending source to hosted Gemini. Free-tier content may be used to improve Google's products.",
+          );
+        }
+        const config = await loadCloudConfig();
+        if (!config.apiUrl) throw new Error("Hosted AI is not configured for this site.");
+        const token = await turnstileToken(config.turnstileSiteKey, "merge");
+        result = await cloudMerge(
+          config.apiUrl,
+          {
+            filename: target.name,
+            language,
+            existingCode: basis,
+            incomingCode: code,
+            regions: plan.regions,
+            turnstileToken: token,
+          },
+          controller.signal,
+        );
+      } else {
+        result = await apiRequest(apiBase, "/api/merge", {
+          method: "POST",
+          signal: controller.signal,
+          body: {
+            filename: target.name,
+            language,
+            existingCode: basis,
+            incomingCode: code,
+            regions: plan.regions,
+            provider: "local",
+            cloudConsent: false,
+          },
+        });
+      }
       if (controller.signal.aborted || edited.current) return;
       if (
         snapshot.code !== code ||

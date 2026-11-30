@@ -139,7 +139,13 @@ export default function EditorPanel({
               </span>
             </footer>
           </div>
-          <TerminalPanel file={file} runner={runner} runRef={runRef} />
+          <TerminalPanel
+            file={file}
+            files={files}
+            runner={runner}
+            runRef={runRef}
+            settings={settings}
+          />
         </>
       ) : (
         <div className="empty-state">

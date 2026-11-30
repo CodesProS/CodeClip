@@ -1,0 +1,21 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "codeclip-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "vars": {
+    "CLOUD_INFERENCE_ENABLED": "true",
+    "CLOUD_COMPILE_ENABLED": "true",
+    "GEMINI_MODEL": "gemini-3.5-flash-lite",
+    "ALLOWED_ORIGINS": "https://nihalcode.github.io,https://codespros.github.io,http://127.0.0.1:8787,http://localhost:8787,http://127.0.0.1:5173,http://localhost:5173"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "QUOTA", "class_name": "QuotaCounter" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["QuotaCounter"] }
+  ]
+}
