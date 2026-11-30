@@ -547,35 +547,6 @@ h1 {
   font-size: 12px;
   color: var(--muted);
 }
-.project-card--new {
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 260px;
-  border: 1.5px dashed var(--border);
-  background: transparent;
-  color: var(--muted);
-  box-shadow: none;
-  text-align: center;
-}
-.project-card--new span {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  margin-bottom: 6px;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 24px;
-}
-.project-card--new strong {
-  color: var(--ink);
-  font-size: 15px;
-}
-.project-card--new small {
-  font-size: 12px;
-}
 .empty-state {
   padding: 64px 24px;
   text-align: center;

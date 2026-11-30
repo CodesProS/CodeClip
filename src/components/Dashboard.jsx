@@ -211,18 +211,28 @@ export default function Dashboard({
         })}
       </div>
 
-      {!visible.length && filtering && (
+      {!visible.length && (
         <div className="empty-state">
-          <h2>No matching projects</h2>
-          <p>Try another search or clear your filters.</p>
+          <h2>
+            {filtering
+              ? "No matching projects"
+              : "Make room for your first idea."}
+          </h2>
+          <p>
+            {filtering
+              ? "Try another search or clear your filters."
+              : "Create a project, then bring in a sample or screenshot."}
+          </p>
           <button
             className="button"
             onClick={() => {
-              setQuery("");
-              setLanguage("All languages");
+              if (filtering) {
+                setQuery("");
+                setLanguage("All languages");
+              } else onCreate();
             }}
           >
-            Clear filters
+            {filtering ? "Clear filters" : "Create project"}
           </button>
         </div>
       )}
