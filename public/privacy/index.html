@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CodeClip privacy policy</title>
+    <meta
+      name="description"
+      content="How CodeClip Capture and the CodeClip page handle screenshots, page addresses, temporary storage, Gemini, Cloudflare, and other processors."
+    />
+    <link rel="canonical" href="https://codespros.github.io/CodeClip/privacy/" />
+    <style>
+      :root {
+        color: #202722;
+        background: #f5f5f1;
+        font: 16px/1.5 Inter, Arial, Helvetica, sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 32px 20px 64px;
+      }
+      main {
+        max-width: 42rem;
+        margin: 0 auto;
+      }
+      h1, h2 {
+        line-height: 1.25;
+      }
+      h1 {
+        margin-bottom: 0.25rem;
+      }
+      a {
+        color: #345a48;
+      }
+      .mark {
+        display: inline-block;
+        margin-right: 8px;
+        padding: 2px 6px;
+        border-radius: 7px;
+        background: #345a48;
+        color: #fff;
+        font-family: ui-monospace, Consolas, monospace;
+      }
+      .note {
+        padding: 12px 14px;
+        border: 1px solid #d5d9d2;
+        border-radius: 8px;
+        background: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p><a href="../">← CodeClip</a></p>
+      <h1><span class="mark" aria-hidden="true">&lt;/&gt;</span>Privacy policy</h1>
+      <p>Effective November 30, 2026. This page is the privacy policy for the CodeClip Capture Chrome extension and the CodeClip page it sends a capture to, published at <a href="https://codespros.github.io/CodeClip/privacy/">https://codespros.github.io/CodeClip/privacy/</a>.</p>
+      <p class="note">The use of information received from Google APIs will adhere to the <a href="https://developer.chrome.com/docs/webstore/program-policies/user-data">Chrome Web Store User Data Policy</a>, including the Limited Use requirements.</p>
+
+      <h2>Single purpose</h2>
+      <p>CodeClip Capture takes a screenshot of the visible tab, or the visible YouTube frame, after you click the extension and choose Capture. It then sends that image to an open CodeClip project so you can transcribe it or extract source code. That is its only purpose. CodeClip does not sell data, does not use it for advertising, and does not use it to decide credit or lending.</p>
+
+      <h2>Screenshots and website content</h2>
+      <p>When you choose Capture, the extension takes a picture of the visible page. On YouTube it tries to crop that picture to the video. You can drag a rectangle to keep only part of the picture. The image can contain whatever was on screen, including text, code, images, and links. That is website content.</p>
+      <p>The image stays in the extension until you send it, cancel it, or ten minutes pass. Sending it places the image in the open CodeClip tab in this browser. The image preview is kept for that session only and is not written into the saved project as a picture. The project stores the code you accept.</p>
+      <p>The extension does not capture a page by itself. A capture starts only after you click the CodeClip icon on that tab and then choose Capture.</p>
+
+      <h2>Browsing metadata</h2>
+      <p>With the screenshot, the extension keeps the address of the page you captured, and, for a YouTube video, the video id and the playback time it could read. The address is used so the project can show where the code came from. The fragment after <code>#</code> is removed. Query parameters whose names look like a token, key, password, or similar secret are removed before the address is stored.</p>
+      <p>This is the address of the one page you chose to capture. The extension does not keep a list of other pages you visit. It looks only for an open CodeClip tab when you send the capture. It does not read the addresses of unrelated tabs.</p>
+      <p>The chosen CodeClip address, such as <a href="https://codespros.github.io/CodeClip/">https://codespros.github.io/CodeClip/</a>, is saved in extension storage so the next send can offer the same destination. That preference is not the address of the page you captured.</p>
+
+      <h2>Temporary storage</h2>
+      <p>The pending screenshot, crop, page address, YouTube id, and playback time are stored with <code>chrome.storage.session</code> on this device for at most ten minutes. Closing the side panel does not delete a capture that is still inside that time. Cancel, a successful send, or expiry removes it. The extension does not upload that temporary copy to CodeClip’s servers.</p>
+      <p>Code you save in a project, and a CodeClip account if you create one, stay in this browser’s local storage. An account stores a name, an email address, and a salted password hash. The password itself is not stored. Account data is not sent to the extension, to the hosted API, or to Gemini. There is no CodeClip account server.</p>
+
+      <h2>Gemini processing</h2>
+      <p>Local extraction stays on this computer. If the CodeClip companion is running, the screenshot is sent only to that local companion for the Qwen model. It is not sent to Google.</p>
+      <p>Hosted extraction and hosted merge run only after you check “Allow cloud processing” in CodeClip Settings and then ask for a cloud result. The open page sends the screenshot, or the source text you are merging, to the CodeClip API on Cloudflare. That API sends it to Google’s Gemini API. The current hosted model is a free-tier Gemini model. Google’s free-tier terms may allow Google to use that content to improve Google’s products. Uncheck “Allow cloud processing” to stop those uploads. Manual mode never calls a model. CodeClip does not let a person read the screenshot or the source in order to extract or merge it.</p>
+
+      <h2>Cloudflare</h2>
+      <p>The public page is hosted on GitHub Pages. Cloud features are handled by a Cloudflare Worker at the API address published in the page’s cloud configuration. Before a hosted AI or compile request, the page runs Cloudflare Turnstile. The page loads Turnstile from Cloudflare, and the Worker sends the Turnstile token and the connection’s IP address to Cloudflare only to check that the request is from a person. CodeClip does not store that IP address and does not turn it into a location, region, or location history.</p>
+      <p>The Worker also enforces rate limits for the free hosted tier. It does not receive your CodeClip password.</p>
+
+      <h2>Other third parties</h2>
+      <p>CodeClip does not sell user data and does not transfer it to advertisers, data brokers, or credit or lending services. Data leaves this browser only in these cases:</p>
+      <ul>
+        <li>Google Gemini, when you allow cloud processing and request hosted extraction or a hosted merge. The screenshot or the source text is sent so Gemini can perform that request.</li>
+        <li>Cloudflare, which hosts the API and runs Turnstile. Cloudflare receives the human-check token and the connection IP for abuse prevention, and receives the cloud request so the Worker can forward it.</li>
+        <li>OnlineCompiler.io, when you allow cloud processing and run Java, C, or C++. The source files you selected and the program input are sent so that service can compile and run them. JavaScript and Python run in this browser and are not sent there.</li>
+      </ul>
+      <p>Those transfers are only to perform the feature you requested, or to protect the hosted service from abuse. CodeClip does not allow a person to read captured pages, screenshots, or source, except if you explicitly ask for help with a specific item, if it is necessary to investigate abuse, or if the law requires it.</p>
+
+      <h2>Limited Use</h2>
+      <p>CodeClip collects only the screenshot, the captured page address, the YouTube playback time when it is needed to crop a frame, and the destination you choose. That information is used to send the capture into your project and, if you allow it, to extract or compile code. It is not used for another purpose.</p>
+      <p>The use of information received from Google APIs will adhere to the Chrome Web Store User Data Policy, including the Limited Use requirements.</p>
+
+      <h2>Remote code</h2>
+      <p>The extension runs only the JavaScript files shipped inside the extension package. It does not download or execute remote program code. The CodeClip page loads Cloudflare Turnstile from Cloudflare when you use a hosted feature. That script is part of the website’s human check, not code executed by the extension.</p>
+
+      <h2>Changes</h2>
+      <p>If this policy changes, the updated page will stay at this same address and the effective date above will change. The Chrome Web Store listing for CodeClip Capture points here.</p>
+    </main>
+  </body>
+</html>

@@ -261,6 +261,9 @@ function ProjectsApp({ session, onLogout, bridge }) {
             </span>
             Light / Dark
           </button>
+          <a className="top-button" href={`${import.meta.env.BASE_URL}privacy/`}>
+            Privacy
+          </a>
           <button
             className="top-button"
             onClick={() => setDialog({ type: "guide" })}
@@ -448,7 +451,8 @@ function ProjectsApp({ session, onLogout, bridge }) {
               screenshot or source, plus program input, to Google Gemini or
               OnlineCompiler.io. Free-tier Gemini content may be used to improve
               Google's products. Uncheck this box to stop those uploads. Manual
-              mode never calls a model.
+              mode never calls a model.{" "}
+              <a href={`${import.meta.env.BASE_URL}privacy/`}>Privacy policy</a>
             </p>
             {companionError && (
               <p className="error-text" role="alert">
