@@ -10,6 +10,7 @@ import { publicBase } from "../server/config.js";
 import { ApiError } from "../server/errors.js";
 import { inspectImage } from "../server/services/image.js";
 import { createGeminiProvider } from "../server/services/providers/gemini.js";
+import { EXTRACTION_SYSTEM } from "../server/prompts/extraction.js";
 
 function chunk(type, data) {
   const length = Buffer.alloc(4);
@@ -560,6 +561,36 @@ test("closing the client aborts the model request and frees the queue", async ()
     assert.equal(next.status, 200);
   } finally {
     controller.abort();
+    await server.close();
+  }
+});
+
+test("local extraction flags a wrapped comment and does not repair it", async () => {
+  const broken =
+    "// Calculate the final price including tax and\nshipping for the order before showing it.\nconst total = price + tax + shipping;\n";
+  const { app, ollama } = appWith();
+  ollama.payload = {
+    code: broken,
+    language: "JavaScript",
+    visibleFilename: "price.js",
+    confidence: "high",
+    warnings: [],
+  };
+  const server = await listen(app);
+  try {
+    const result = await post(server.url, "/api/extract", {
+      image: png(2, 2).toString("base64"),
+      mimeType: "image/png",
+      languageHint: "JavaScript",
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.code, broken);
+    assert.equal(result.body.syntax.state, "invalid");
+    assert.equal(result.body.syntax.reason, "comment-wrap");
+    assert.equal(result.body.provider, "ollama");
+    assert.equal(ollama.calls[0].system, EXTRACTION_SYSTEM);
+    assert.match(ollama.calls[0].user, /Join visual wraps/);
+  } finally {
     await server.close();
   }
 });

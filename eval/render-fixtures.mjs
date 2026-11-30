@@ -25,12 +25,17 @@ function escapeHtml(value) {
 }
 
 function plan(snippet, index) {
-  const cropped = ["js-5", "py-3", "c-4"].includes(snippet.id);
-  const lineNumbers = ["js-2", "py-4", "java-3", "c-2", "cpp-4", "text-1"].includes(snippet.id);
+  const wrap = ["js-wrap-comment", "js-wrap-string", "js-wrap-expr", "py-wrap-comment"].includes(snippet.id);
+  const clip = snippet.id === "js-clip-string";
+  const cropped = ["js-5", "py-3", "c-4"].includes(snippet.id) || clip;
+  const lineNumbers =
+    ["js-2", "py-4", "java-3", "c-2", "cpp-4", "text-1"].includes(snippet.id) ||
+    ["js-wrap-comment", "js-wrap-string", "py-wrap-comment", "js-clip-string"].includes(snippet.id);
   const small = ["js-4", "py-5", "java-1", "cpp-1"].includes(snippet.id);
   const clutter = ["java-5", "cpp-2", "text-2"].includes(snippet.id);
-  const lines = snippet.code.replace(/\n$/, "").split("\n");
-  const visibleLines = cropped ? lines.slice(0, Math.max(1, lines.length - 1)) : lines;
+  const source = snippet.visibleCode || snippet.code;
+  const lines = source.replace(/\n$/, "").split("\n");
+  const visibleLines = cropped && !snippet.visibleCode ? lines.slice(0, Math.max(1, lines.length - 1)) : lines;
   return {
     id: snippet.id,
     language: snippet.language,
@@ -42,7 +47,9 @@ function plan(snippet, index) {
     small,
     clutter,
     cropped,
-    width: small ? 980 : 1100,
+    wrap,
+    clip,
+    width: wrap || clip ? 760 : small ? 980 : 1100,
     height: cropped ? 390 : clutter ? 760 : 560,
   };
 }
@@ -61,7 +68,9 @@ function page(item) {
       const number = item.lineNumbers
         ? `<span class="num">${index + 1}</span>`
         : "";
-      return `<div class="row">${number}<span class="code">${escapeHtml(line) || " "}</span></div>`;
+      const codeClass = item.wrap ? "code wrap" : "code";
+      const rowClass = item.wrap ? "row wrap" : "row";
+      return `<div class="${rowClass}">${number}<span class="${codeClass}">${escapeHtml(line) || " "}</span></div>`;
     })
     .join("");
   const sidebar = item.clutter
@@ -85,8 +94,10 @@ function page(item) {
   .side button { margin-top: 12px; }
   .editor { flex: 1; padding: 12px 0; font-family: Consolas, "Courier New", monospace; font-size: ${size}; line-height: 1.45; }
   .row { display: flex; white-space: pre; }
+  .row.wrap { align-items: flex-start; }
   .num { width: 46px; text-align: right; padding-right: 12px; color: ${muted}; background: ${gutter}; }
   .code { white-space: pre; }
+  .code.wrap { white-space: pre-wrap; overflow-wrap: anywhere; display: inline-block; max-width: 280px; }
   .fold, .term { padding: 8px 12px; background: ${chrome}; color: ${muted}; font-size: 12px; }
 </style>
 </head>
@@ -112,8 +123,16 @@ mkdirSync(htmlDir, { recursive: true });
 mkdirSync(imageDir, { recursive: true });
 mkdirSync(profile, { recursive: true });
 
-const manifest = [];
+const only = process.env.ONLY
+  ? new Set(process.env.ONLY.split(",").map((item) => item.trim()).filter(Boolean))
+  : null;
+const manifestPath = join(root, "fixtures", "manifest.json");
+const manifest =
+  only && existsSync(manifestPath)
+    ? JSON.parse(readFileSync(manifestPath, "utf8")).filter((item) => !only.has(item.id))
+    : [];
 for (const [index, snippet] of snippets.entries()) {
+  if (only && !only.has(snippet.id)) continue;
   const item = plan(snippet, index);
   const htmlPath = join(htmlDir, `${item.id}.html`);
   const imagePath = join(imageDir, `${item.id}.png`);
@@ -147,12 +166,14 @@ for (const [index, snippet] of snippets.entries()) {
     small: item.small,
     clutter: item.clutter,
     cropped: item.cropped,
-    clear: !item.lineNumbers && !item.cropped,
+    wrapped: item.wrap,
+    clipped: item.clip,
+    clear: !item.lineNumbers && !item.cropped && !item.wrap,
   });
   console.log(`rendered ${item.id}`);
 }
 
-writeFileSync(join(root, "fixtures", "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 rmSync(htmlDir, { recursive: true, force: true });
 rmSync(profile, { recursive: true, force: true });
 console.log(`Rendered ${manifest.length} screenshots with ${browser}.`);

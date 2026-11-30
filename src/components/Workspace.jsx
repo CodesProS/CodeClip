@@ -120,6 +120,10 @@ export default function Workspace({
         createdAt: Date.now(),
         reference: capture.reference || "",
       };
+      if (review.syntaxFlagged) savedCapture.syntaxFlagged = true;
+      if (review.syntaxState === "invalid" || review.syntaxState === "incomplete") {
+        savedCapture.syntaxState = review.syntaxState;
+      }
       const files = review.targetId
         ? current.files.map((item) =>
             item.id === id ? { ...item, code: review.proposedCode } : item,
@@ -144,9 +148,11 @@ export default function Workspace({
     });
     setCapture(null);
     notify(
-      review.targetId
-        ? "Proposed changes accepted."
-        : "Capture saved as a new file.",
+      review.syntaxFlagged
+        ? "Capture saved. The extraction looks invalid and was not repaired."
+        : review.targetId
+          ? "Proposed changes accepted."
+          : "Capture saved as a new file.",
     );
   }
 

@@ -1,6 +1,6 @@
 # Evaluation
 
-`fixtures/snippets.json` holds 30 original short snippets: five each for JavaScript, Python, Java, C, C++, and text or ambiguous fragments.
+`fixtures/snippets.json` holds 30 original short snippets — five each for JavaScript, Python, Java, C, C++, and text or ambiguous fragments — plus wrapped-comment, wrapped-string, long-expression, and cropped-string regressions. A wrapped fixture's source stays one logical line. The cropped string records the visible prefix only.
 
 `render-fixtures.mjs` turns those snippets into PNG screenshots with Edge or Chrome. It uses a local browser, not an image model. The pictures mix dark and light editor themes, line numbers, a smaller font, cropped code, and a few non-code panels. `fixtures/manifest.json` records what is actually visible. `fixtures/images/<id>.png` are the rendered files.
 

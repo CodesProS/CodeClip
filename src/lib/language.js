@@ -1,4 +1,5 @@
 import { EXTENSIONS, LANGUAGES, validateName } from "./project.js";
+import { assessSyntax } from "./syntaxCheck.js";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp"]);
 const GENERIC = {
@@ -235,17 +236,21 @@ export function resolveExtraction({
     language: detected.language,
     existingNames,
   });
+  const normalized = String(code ?? "").replace(/\r\n/g, "\n");
+  const syntax = assessSyntax(normalized, detected.language);
   const warnings = [
     ...detected.warnings,
     ...named.warnings,
     ...modelWarnings.filter((item) => typeof item === "string" && item.trim()),
   ];
+  if (syntax.message) warnings.push(syntax.message);
   return {
-    code: String(code ?? "").replace(/\r\n/g, "\n"),
+    code: normalized,
     language: detected.language,
     filename: named.filename,
     mergeTarget: named.mergeTarget,
     confidence: detected.confidence,
+    syntax,
     warnings: [...new Set(warnings)].slice(0, 12),
   };
 }

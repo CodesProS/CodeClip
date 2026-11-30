@@ -358,6 +358,12 @@ sendButton.addEventListener("click", async () => {
     sendButton.disabled = false;
     return;
   }
+  const loopback = address.hostname === "127.0.0.1" || address.hostname === "localhost";
+  if (loopback && address.port !== "5173" && address.port !== "8787") {
+    setStatus("On this computer, open CodeClip at port 5173 or 8787.", true);
+    sendButton.disabled = false;
+    return;
+  }
   const optionalPattern = `${address.origin}/CodeClip/*`;
   const needsOptional = pagesPermissionPatterns().includes(optionalPattern);
   const permissionRequest = needsOptional
